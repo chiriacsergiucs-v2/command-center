@@ -1,0 +1,10 @@
+services:
+  app:
+    build: .
+    ports: ['3000:3000']
+    volumes: ['app-data:/data']
+    environment:
+      SECURE_COOKIES: '0' # set to 1 behind an HTTPS reverse proxy
+    restart: unless-stopped
+volumes:
+  app-data:

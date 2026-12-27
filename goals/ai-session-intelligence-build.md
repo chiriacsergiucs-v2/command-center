@@ -20,11 +20,11 @@ Done when: master prompt section 14 works, verified by the last step's tests.
 | ID | Title | Needs | Status |
 |---|---|---|---|
 | T1 | Foundation: workspace, migrations, auth, audit, jobs, server, web shell | — | verified |
-| T2 | Ingestion API, manual import, sessions, search | T1 | working |
-| T3 | Rule engine (deterministic), collections, Wishlist seed, reprocess | T1 | working |
-| T4 | Prompt Studio: library, versions, protection, snippets, composer, preprocessing | T1 | working |
-| T5 | Web screens for T2-T4 and dashboard | T2 T3 T4 | todo |
-| T6 | Cross-session intelligence, backup/restore, export/delete, Docker, API docs | T5 | todo |
+| T2 | Ingestion API, manual import, sessions, search | T1 | verified |
+| T3 | Rule engine (deterministic), collections, Wishlist seed, reprocess | T1 | verified |
+| T4 | Prompt Studio: library, versions, protection, snippets, composer, preprocessing | T1 | verified |
+| T5 | Web screens for T2-T4 and dashboard | T2 T3 T4 | verified |
+| T6 | Cross-session intelligence, backup/restore, export/delete, Docker, API docs | T5 | working |
 | T7 | API key, Anthropic execution, AI actions, postprocessing, spend caps | T6 | todo |
 | T8 | All tests, fixes, final verification | T7 | todo |
 
@@ -32,3 +32,6 @@ Done when: master prompt section 14 works, verified by the last step's tests.
 - T1 verified: typecheck, build, one boot (healthz 200). Written inline.
 - Ruling: one package (src/shared, src/server, src/web) replaces the apps/packages layout in spec 3.2 — less configuration, same module boundaries — cost if wrong: move folders.
 - T2-T4 run as three parallel general-purpose workers on disjoint folders.
+- T2-T5 verified: typecheck, build, endpoints answer, 7 screens render at 1280 and 360 px without overflow. Behaviour is not tested yet (T8).
+- debt for T6: session bulk actions, re-run rules, extracted items on a session; settings data/account/audit sections.
+- debt: inline table cell editing and column resize; drag between composer groups; semantic result cache (E7); collection status transitions.
