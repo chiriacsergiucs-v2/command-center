@@ -18,6 +18,7 @@ interface Detail {
   session: SessionSummary;
   messages: Message[];
   revisions: { revision: number; mode: 'full' | 'patch'; message_count: number; content_hash: string; ingested_at: string }[];
+  items: { id: string; title: string; reviewed: number; collection_slug: string; collection_name: string }[];
   rule_runs: {
     id: string;
     rule_id: string;
@@ -105,6 +106,41 @@ function Tags({ id, initial }: { id: string; initial: string[] }) {
   );
 }
 
+/** New numbered runs of every enabled rule, through each rule's reprocess endpoint. */
+function RerunRules({ id, onQueued }: { id: string; onQueued: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+
+  async function rerun() {
+    setBusy(true);
+    setMessage('');
+    setError('');
+    try {
+      const { rules } = await api<{ rules: { id: string; enabled: boolean }[] }>('/rules');
+      const enabled = rules.filter((r) => r.enabled);
+      for (const rule of enabled) await api(`/rules/${encodeURIComponent(rule.id)}/reprocess`, 'POST', { filter: { sessionIds: [id] } });
+      setMessage(enabled.length === 0 ? 'No enabled rules.' : 'Queued. Rules that do not apply to this session are skipped; refresh to see results.');
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+      onQueued();
+    }
+  }
+
+  return (
+    <div className="stack">
+      <div className="notice">
+        <button type="button" disabled={busy} onClick={() => void rerun()}>{busy ? 'Queuing…' : 'Re-run rules'}</button>
+        <button type="button" onClick={onQueued}>Refresh</button>
+      </div>
+      <p role="status" className="muted">{message}</p>
+      {error && <ErrorNotice message={error} />}
+    </div>
+  );
+}
+
 function DeleteSession({ id }: { id: string }) {
   const navigate = useNavigate();
   const [confirming, setConfirming] = useState(false);
@@ -174,8 +210,22 @@ export function SessionDetail() {
               )}
             </section>
             <aside className="stack">
+              <section aria-labelledby="items">
+                <h2 id="items">Extracted items</h2>
+                {data.items.length === 0 ? <p className="muted">No items extracted from this session.</p> : (
+                  <ul className="plain-list">
+                    {data.items.map((item) => (
+                      <li key={item.id} className="card wrap">
+                        <Link to={`/collections/${encodeURIComponent(item.collection_slug)}?item=${encodeURIComponent(item.id)}`}>{item.title}</Link>
+                        <div className="muted">{item.collection_name}{!item.reviewed && ' · unreviewed'}</div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
               <section aria-labelledby="runs">
                 <h2 id="runs">Rule runs</h2>
+                <RerunRules key={data.session.id} id={data.session.id} onQueued={reload} />
                 {data.rule_runs.length === 0 ? <p className="muted">No rules have run on this session.</p> : (
                   <ul className="plain-list">
                     {data.rule_runs.map((r) => (

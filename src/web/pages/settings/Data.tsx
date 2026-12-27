@@ -1,0 +1,110 @@
+import { useState, type FormEvent } from 'react';
+import { api } from '../../api';
+import { ErrorNotice, Skeleton, errorText, formatTime, useLoad } from '../sessions/shared';
+
+interface Backup {
+  name: string;
+  size: number;
+  createdAt: string;
+}
+
+const size = (bytes: number) => (bytes < 1024 * 1024 ? `${Math.ceil(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
+
+function Backups() {
+  const { data, error, reload } = useLoad<{ backups: Backup[] }>('/data/backups');
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const [createError, setCreateError] = useState('');
+
+  async function create() {
+    setBusy(true);
+    setMessage('');
+    setCreateError('');
+    try {
+      const { name } = await api<{ name: string }>('/data/backups', 'POST');
+      setMessage(`Created ${name}.`);
+      reload();
+    } catch (e) {
+      setCreateError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="stack">
+      <h3>Backups</h3>
+      <div><button type="button" disabled={busy} onClick={() => void create()}>{busy ? 'Backing up…' : 'Back up now'}</button></div>
+      <p role="status" className="muted wrap">{message}</p>
+      {createError && <ErrorNotice message={createError} />}
+      {error && <ErrorNotice message={error} onRetry={reload} />}
+      {!data && !error && <Skeleton rows={2} />}
+      {data && data.backups.length === 0 && <p className="muted">No backups yet.</p>}
+      {data && data.backups.length > 0 && (
+        <ul className="plain-list">
+          {data.backups.map((b) => (
+            <li key={b.name} className="card wrap">
+              <a href={`/api/data/backups/${encodeURIComponent(b.name)}`} download aria-label={`Download ${b.name}`}>{b.name}</a>
+              <div className="muted">{size(b.size)} · {formatTime(b.createdAt)}</div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function DeleteAll() {
+  const [open, setOpen] = useState(false);
+  const [confirm, setConfirm] = useState('');
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  async function remove(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError('');
+    try {
+      await api('/data/delete-all', 'POST', { confirm, password });
+      // The account is gone; reload into first-run setup.
+      window.location.assign('/');
+    } catch (e) {
+      setError(errorText(e));
+      setBusy(false);
+    }
+  }
+
+  function close() {
+    setOpen(false);
+    setConfirm('');
+    setPassword('');
+    setError('');
+  }
+
+  if (!open) return <div><button type="button" onClick={() => setOpen(true)}>Delete all data…</button></div>;
+  return (
+    <form className="confirm stack" aria-label="Delete all data" onSubmit={(e) => void remove(e)}>
+      <p>This deletes your account, sessions, collections, rules, prompts and tokens. The audit log and existing backup files are kept. This cannot be undone.</p>
+      <label>Type DELETE to confirm<input autoFocus value={confirm} autoComplete="off" autoCapitalize="characters" onChange={(e) => setConfirm(e.target.value)} /></label>
+      <label>Password<input type="password" value={password} autoComplete="current-password" onChange={(e) => setPassword(e.target.value)} /></label>
+      {error && <ErrorNotice message={error} />}
+      <div className="notice">
+        <button type="button" disabled={busy} onClick={close}>Cancel</button>
+        <button type="submit" className="danger" disabled={busy || confirm !== 'DELETE' || !password}>{busy ? 'Deleting…' : 'Delete everything'}</button>
+      </div>
+    </form>
+  );
+}
+
+export function Data() {
+  return (
+    <section className="stack" aria-labelledby="data-heading">
+      <h2 id="data-heading">Data</h2>
+      <div><a className="button" href="/api/data/export" download>Download data export</a></div>
+      <Backups />
+      <h3>Delete</h3>
+      <DeleteAll />
+    </section>
+  );
+}

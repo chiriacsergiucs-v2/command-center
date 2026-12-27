@@ -27,3 +27,6 @@ button.danger { color: white; background: #b42318; border-color: #b42318; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 input[type=file] { width: 100%; min-width: 0; }
 .card > label { grid-template-columns: minmax(0, 1fr); }
+.check { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.check input { flex: none; width: 20px; }
+a.button { display: inline-flex; align-items: center; min-height: 40px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; color: inherit; text-decoration: none; }

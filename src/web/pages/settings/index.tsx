@@ -1,5 +1,8 @@
 import type { Page } from '../../pages';
 import '../sessions/sessions.css';
+import { Account } from './Account';
+import { AuditLog } from './AuditLog';
+import { Data } from './Data';
 import { Failures } from './Failures';
 import { Tokens } from './Tokens';
 
@@ -9,6 +12,9 @@ function Settings() {
       <h1>Settings</h1>
       <Tokens />
       <Failures />
+      <Data />
+      <AuditLog />
+      <Account />
     </div>
   );
 }

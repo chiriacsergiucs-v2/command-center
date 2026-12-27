@@ -24,8 +24,8 @@ Done when: master prompt section 14 works, verified by the last step's tests.
 | T3 | Rule engine (deterministic), collections, Wishlist seed, reprocess | T1 | verified |
 | T4 | Prompt Studio: library, versions, protection, snippets, composer, preprocessing | T1 | verified |
 | T5 | Web screens for T2-T4 and dashboard | T2 T3 T4 | verified |
-| T6 | Cross-session intelligence, backup/restore, export/delete, Docker, API docs | T5 | working |
-| T7 | API key, Anthropic execution, AI actions, postprocessing, spend caps | T6 | todo |
+| T6 | Cross-session intelligence, backup/restore, export/delete, Docker, API docs | T5 | verified |
+| T7 | API key, Anthropic execution, AI actions, postprocessing, spend caps | T6 | working |
 | T8 | All tests, fixes, final verification | T7 | todo |
 
 ## Log
@@ -35,3 +35,4 @@ Done when: master prompt section 14 works, verified by the last step's tests.
 - T2-T5 verified: typecheck, build, endpoints answer, 7 screens render at 1280 and 360 px without overflow. Behaviour is not tested yet (T8).
 - debt for T6: session bulk actions, re-run rules, extracted items on a session; settings data/account/audit sections.
 - debt: inline table cell editing and column resize; drag between composer groups; semantic result cache (E7); collection status transitions.
+- T6 verified: typecheck, build, pages render. Claude Code push script verified by its worker against the built server. Docker build and CLI restore not yet run (T8).

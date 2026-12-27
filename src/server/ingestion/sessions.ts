@@ -4,7 +4,7 @@ import { tagsSchema } from '../../shared/session-export.js';
 import { audit } from '../audit.js';
 import type { AuthEnv } from '../auth.js';
 import { now, type Db } from '../db.js';
-import { notFound } from '../errors.js';
+import { AppError, notFound } from '../errors.js';
 import { ftsQuery } from '../search.js';
 import { deleteSession, indexSession, sessionTags, setTags } from './store.js';
 
@@ -21,6 +21,8 @@ const listQuery = z.object({
   page: z.coerce.number().int().min(1).max(100_000).default(1),
   page_size: z.coerce.number().int().min(1).max(100).default(25),
 });
+
+const ids = z.array(z.string().max(100)).min(1).max(100);
 
 const SELECT = `SELECT s.id, s.external_id, src.slug AS source, s.title, s.status, p.name AS project, r.name AS repo, w.name AS workspace,
     s.model, s.client_version, s.started_at, s.ended_at, s.current_revision AS revision, s.created_at, s.updated_at,
@@ -90,6 +92,42 @@ export function sessionRoutes(db: Db) {
     });
   });
 
+  const existing = (list: string[]) =>
+    (db.prepare('SELECT id FROM sessions WHERE deleted_at IS NULL AND id IN (SELECT value FROM json_each(?))').all(JSON.stringify(list)) as { id: string }[]).map(
+      (r) => r.id,
+    );
+
+  /** Adds tags to every selected session; all or nothing. */
+  app.post('/bulk-tags', async (c) => {
+    const body = z.object({ ids, tags: tagsSchema.min(1) }).parse(await c.req.json());
+    const updated = db.transaction(() => {
+      const found = existing(body.ids);
+      for (const id of found) {
+        const tags = [...new Set([...sessionTags(db, id), ...body.tags])];
+        if (!tagsSchema.safeParse(tags).success) throw new AppError(422, 'A session would have more than 50 tags');
+        setTags(db, id, tags);
+        db.prepare('UPDATE sessions SET updated_at = ? WHERE id = ?').run(now(), id);
+        indexSession(db, id);
+        audit(db, c.get('userId'), 'session.tags_update', 'session', id);
+      }
+      return found.length;
+    })();
+    return c.json({ updated });
+  });
+
+  app.post('/bulk-delete', async (c) => {
+    const body = z.object({ ids }).parse(await c.req.json());
+    const deleted = db.transaction(() => {
+      const found = existing(body.ids);
+      for (const id of found) {
+        deleteSession(db, id);
+        audit(db, c.get('userId'), 'session.delete', 'session', id);
+      }
+      return found.length;
+    })();
+    return c.json({ deleted });
+  });
+
   app.get('/:id', (c) => {
     const session = find(c.req.param('id'));
     return c.json({
@@ -103,6 +141,13 @@ export function sessionRoutes(db: Db) {
         .all(session.id),
       revisions: db
         .prepare('SELECT revision, mode, message_count, content_hash, ingested_at FROM session_revisions WHERE session_id = ? ORDER BY revision DESC')
+        .all(session.id),
+      items: db
+        .prepare(
+          `SELECT DISTINCT i.id, i.title, i.reviewed, c.slug AS collection_slug, c.name AS collection_name
+           FROM item_sources so JOIN items i ON i.id = so.item_id JOIN collections c ON c.id = i.collection_id
+           WHERE so.session_id = ? AND i.merged_into_id IS NULL ORDER BY c.name, i.title, i.id`,
+        )
         .all(session.id),
       rule_runs: db
         .prepare(

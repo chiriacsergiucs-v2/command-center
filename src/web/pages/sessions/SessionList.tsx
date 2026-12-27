@@ -1,6 +1,7 @@
-import type { FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ErrorNotice, Skeleton, formatTime, useLoad } from './shared';
+import { api } from '../../api';
+import { ErrorNotice, Skeleton, errorText, formatTime, useLoad } from './shared';
 
 export interface SessionSummary {
   id: string;
@@ -32,6 +33,63 @@ type Filters = Record<'sources' | 'projects' | 'repos' | 'tags', string[]>;
 
 const PAGE_SIZE = 25;
 
+function BulkBar({ ids, onDone }: { ids: string[]; onDone: (message: string) => void }) {
+  const [tag, setTag] = useState('');
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const count = `${ids.length} session${ids.length === 1 ? '' : 's'}`;
+
+  async function run(action: () => Promise<string>) {
+    setBusy(true);
+    setError('');
+    try {
+      onDone(await action());
+      setTag('');
+      setConfirming(false);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function addTag(event: FormEvent) {
+    event.preventDefault();
+    void run(async () => {
+      const { updated } = await api<{ updated: number }>('/sessions/bulk-tags', 'POST', { ids, tags: [tag.trim()] });
+      return `Tagged ${updated}.`;
+    });
+  }
+
+  const remove = () =>
+    run(async () => {
+      const { deleted } = await api<{ deleted: number }>('/sessions/bulk-delete', 'POST', { ids });
+      return `Deleted ${deleted}.`;
+    });
+
+  return (
+    <div className="card stack" role="group" aria-label="Bulk actions">
+      <strong>{count} selected</strong>
+      <form className="toolbar" onSubmit={addTag}>
+        <label>Tag<input value={tag} maxLength={60} onChange={(e) => setTag(e.target.value)} /></label>
+        <button type="submit" disabled={busy || !tag.trim()}>Add tag</button>
+        {!confirming && <button type="button" disabled={busy} onClick={() => setConfirming(true)}>Delete…</button>}
+      </form>
+      {confirming && (
+        <div className="confirm stack" role="group" aria-label="Confirm deleting selected sessions">
+          <p>Delete {count}, with messages and revision history? This cannot be undone.</p>
+          <div className="notice">
+            <button type="button" autoFocus disabled={busy} onClick={() => setConfirming(false)}>Cancel</button>
+            <button type="button" className="danger" disabled={busy} onClick={() => void remove()}>{busy ? 'Deleting…' : 'Delete permanently'}</button>
+          </div>
+        </div>
+      )}
+      {error && <ErrorNotice message={error} />}
+    </div>
+  );
+}
+
 export function SessionList() {
   const [params, setParams] = useSearchParams();
   const page = Math.max(1, Math.floor(Number(params.get('page'))) || 1);
@@ -41,6 +99,23 @@ export function SessionList() {
   query.set('page_size', String(PAGE_SIZE));
   const list = useLoad<ListResponse>(`/sessions?${query}`);
   const filters = useLoad<Filters>('/sessions/filters');
+  // Selection belongs to one query, so hidden sessions can never be acted on.
+  const listKey = query.toString();
+  const [selection, setSelection] = useState<{ key: string; ids: string[] }>({ key: listKey, ids: [] });
+  const [message, setMessage] = useState('');
+  const shown = list.data?.sessions.map((s) => s.id) ?? [];
+  const selected = selection.key === listKey ? selection.ids.filter((id) => shown.includes(id)) : [];
+  const choose = (ids: string[]) => {
+    setSelection({ key: listKey, ids });
+    setMessage('');
+  };
+
+  function bulkDone(text: string) {
+    setSelection({ key: listKey, ids: [] });
+    setMessage(text);
+    list.reload();
+    filters.reload();
+  }
 
   function set(key: string, value: string) {
     const next = new URLSearchParams(params);
@@ -93,6 +168,7 @@ export function SessionList() {
       {filters.error && <ErrorNotice message={`Filters unavailable: ${filters.error}`} onRetry={filters.reload} />}
       {list.error && <ErrorNotice message={list.error} onRetry={list.reload} />}
       {!list.data && !list.error && <Skeleton />}
+      <p role="status" className="muted">{message}</p>
       {list.data && list.data.sessions.length === 0 && (
         <div className="card">
           {filtered || list.data.total > 0 ? (
@@ -110,10 +186,23 @@ export function SessionList() {
       )}
       {list.data && list.data.sessions.length > 0 && (
         <>
+          <label className="check">
+            <input type="checkbox" checked={shown.length > 0 && selected.length === shown.length} onChange={(e) => choose(e.target.checked ? shown : [])} />
+            Select all on this page
+          </label>
+          {selected.length > 0 && <BulkBar ids={selected} onDone={bulkDone} />}
           <ul className="plain-list">
             {list.data.sessions.map((s) => (
               <li key={s.id} className="card wrap">
-                <Link to={s.id}>{s.title ?? s.external_id}</Link>
+                <div className="check">
+                  <input
+                    type="checkbox"
+                    aria-label={`Select ${s.title ?? s.external_id}`}
+                    checked={selected.includes(s.id)}
+                    onChange={(e) => choose(e.target.checked ? [...selected, s.id] : selected.filter((x) => x !== s.id))}
+                  />
+                  <Link to={s.id}>{s.title ?? s.external_id}</Link>
+                </div>
                 <div className="muted">
                   {[s.source, s.project, s.repo, s.status, `${s.message_count} messages`, formatTime(s.started_at)].filter(Boolean).join(' · ')}
                 </div>

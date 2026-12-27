@@ -15,6 +15,15 @@ const COOKIE = 'cc_session';
 const TTL_MS = 14 * 24 * 3600 * 1000;
 const credentials = z.object({ email: z.string().trim().toLowerCase().max(200).regex(/^[^\s@]+@[^\s@]+$/), password: z.string().min(10).max(200) });
 
+function isTimeZone(value: string): boolean {
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: value });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 interface SessionRow { id: string; user_id: string; csrf_token: string; expires_at: string }
 
 function findSession(db: Db, c: Context): SessionRow | undefined {
@@ -87,6 +96,34 @@ export function authRoutes(db: Db, onFirstUser: (userId: string) => void) {
     }
     audit(db, user.id, 'auth.login', 'user', user.id);
     return c.json({ csrfToken: startSession(db, c, user.id) });
+  });
+
+  app.post('/password', requireAuth(db), async (c) => {
+    const userId = c.get('userId');
+    limit(`password:${client(c)}`);
+    const body = z.object({ currentPassword: z.string().max(200), newPassword: credentials.shape.password }).parse(await c.req.json());
+    const user = db.prepare('SELECT password_hash FROM users WHERE id = ?').get(userId) as { password_hash: string };
+    if (!(await argon2.verify(user.password_hash, body.currentPassword))) {
+      audit(db, userId, 'auth.password_change_failed', 'user', userId);
+      throw new AppError(403, 'Wrong current password');
+    }
+    const hash = await argon2.hash(body.newPassword, { type: argon2.argon2id });
+    db.transaction(() => {
+      db.prepare('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?').run(hash, now(), userId);
+      db.prepare('DELETE FROM sessions_auth WHERE user_id = ? AND token_hash <> ?').run(userId, sha256(getCookie(c, COOKIE) ?? ''));
+      audit(db, userId, 'auth.password_change', 'user', userId);
+    })();
+    return c.json({ ok: true });
+  });
+
+  app.put('/timezone', requireAuth(db), async (c) => {
+    const userId = c.get('userId');
+    const { timezone } = z.object({ timezone: z.string().max(100).refine(isTimeZone, 'Unknown time zone') }).parse(await c.req.json());
+    db.transaction(() => {
+      db.prepare('UPDATE users SET timezone = ?, updated_at = ? WHERE id = ?').run(timezone, now(), userId);
+      audit(db, userId, 'account.timezone_update', 'user', userId, { timezone });
+    })();
+    return c.json({ timezone });
   });
 
   app.post('/logout', requireAuth(db), (c) => {

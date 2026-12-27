@@ -1,5 +1,7 @@
 import type { ComponentType } from 'react';
 import { collectionPages } from './pages/collections';
+import { dashboardPages } from './pages/dashboard';
+import { insightPages } from './pages/insights';
 import { promptPages } from './pages/prompts';
 import { rulePages } from './pages/rules';
 import { sessionPages } from './pages/sessions';
@@ -13,10 +15,11 @@ export interface Page {
 }
 
 export const pages: Page[] = [
-  { path: '/', label: 'Dashboard', component: () => <h1>Dashboard</h1> },
+  ...dashboardPages,
   ...sessionPages,
   ...collectionPages,
   ...rulePages,
+  ...insightPages,
   ...promptPages,
   ...settingsPages,
 ];
