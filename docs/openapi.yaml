@@ -1,0 +1,160 @@
+openapi: 3.1.0
+info:
+  title: command-center ingestion API
+  version: 0.1.0
+  description: Token-authenticated push of `session-export/v1` documents. Other endpoints are in api.md.
+servers:
+  - url: http://localhost:3000
+paths:
+  /api/v1/ingest/sessions:
+    post:
+      summary: Create or update one session
+      operationId: ingestSession
+      security:
+        - apiToken: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          description: >-
+            Repeating a successful request with the same key returns the stored response.
+            The same key with a different body is refused with 409. Failed requests do not use up a key.
+          schema: { type: string, minLength: 1, maxLength: 200 }
+      requestBody:
+        required: true
+        description: At most 10 MB.
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SessionExport' }
+      responses:
+        '201':
+          description: A new revision was stored (`outcome` is `created`, also for updates).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Result' }
+        '200':
+          description: Same revision with the same content; nothing changed (`noop`).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Result' }
+        '400': { $ref: '#/components/responses/Error', description: Invalid JSON or invalid Idempotency-Key. }
+        '401': { $ref: '#/components/responses/Error', description: Missing, unknown or revoked token. }
+        '403': { $ref: '#/components/responses/Error', description: '`source.id` does not match the token''s source.' }
+        '409':
+          description: >-
+            Older revision, same revision with different content, patch with a wrong base or leaving a gap,
+            or a reused Idempotency-Key.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Conflict' }
+        '413': { $ref: '#/components/responses/Error', description: Body over 10 MB. }
+        '422': { $ref: '#/components/responses/Error', description: Validation failed or `content_hash` mismatch. }
+        '429': { $ref: '#/components/responses/Error', description: More than 120 requests per minute for this token. }
+components:
+  securitySchemes:
+    apiToken:
+      type: http
+      scheme: bearer
+      description: Token created with POST /api/tokens (starts with `cc_`). Bound to one source.
+  responses:
+    Error:
+      description: Error
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error]
+            properties:
+              error: { type: string }
+              details: { description: Validation issues, when present. }
+  schemas:
+    Timestamp:
+      type: string
+      format: date-time
+      description: ISO 8601 in UTC with `Z`; numeric offsets are rejected.
+    SessionExport:
+      type: object
+      required: [schema, source, session, messages, mode]
+      properties:
+        schema: { const: session-export/v1 }
+        source:
+          type: object
+          required: [id]
+          properties:
+            id: { type: string, minLength: 1, maxLength: 100, pattern: '^[A-Za-z0-9][A-Za-z0-9._-]*$' }
+            label: { type: [string, 'null'], maxLength: 200 }
+        session: { $ref: '#/components/schemas/Session' }
+        messages:
+          type: array
+          maxItems: 2000
+          description: >-
+            `full`: the whole session, indexes 0..n-1; stored messages beyond it are removed.
+            `patch`: new or changed messages with ascending indexes; the merged result must have no gaps.
+          items: { $ref: '#/components/schemas/Message' }
+        mode: { enum: [full, patch] }
+        base_revision:
+          type: [integer, 'null']
+          minimum: 1
+          description: >-
+            Required for `patch`: the stored revision, lower than `session.revision`.
+        content_hash:
+          type: [string, 'null']
+          pattern: '^[0-9a-f]{64}$'
+          description: >-
+            Optional SHA-256 hex of the key-sorted, whitespace-free JSON of `{"messages":..,"session":..}` as sent.
+      allOf:
+        - if:
+            properties: { mode: { const: patch } }
+          then:
+            required: [base_revision]
+            properties: { base_revision: { type: integer } }
+    Session:
+      type: object
+      required: [external_id, revision, status, started_at]
+      properties:
+        external_id: { type: string, minLength: 1, maxLength: 200, description: Unique within the source. }
+        revision: { type: integer, minimum: 1, description: Must not decrease. }
+        status: { enum: [active, archived] }
+        title: { type: [string, 'null'], maxLength: 500 }
+        started_at: { $ref: '#/components/schemas/Timestamp' }
+        ended_at:
+          oneOf: [{ $ref: '#/components/schemas/Timestamp' }, { type: 'null' }]
+        project: { type: [string, 'null'], maxLength: 200 }
+        repo: { type: [string, 'null'], maxLength: 200 }
+        workspace: { type: [string, 'null'], maxLength: 200 }
+        tags:
+          type: array
+          maxItems: 50
+          default: []
+          description: Replaces the session's tags when a new revision is stored.
+          items: { type: string, minLength: 1, maxLength: 60 }
+        metadata:
+          type: [object, 'null']
+          properties:
+            model: { type: [string, 'null'], maxLength: 200 }
+            client_version: { type: [string, 'null'], maxLength: 200 }
+    Message:
+      type: object
+      required: [index, role, content]
+      properties:
+        index: { type: integer, minimum: 0 }
+        role: { enum: [user, assistant, system, tool] }
+        content: { type: string, description: At most 204800 bytes of UTF-8. }
+        created_at:
+          oneOf: [{ $ref: '#/components/schemas/Timestamp' }, { type: 'null' }]
+        model: { type: [string, 'null'], maxLength: 200 }
+    Result:
+      type: object
+      required: [session_id, revision, outcome, message_count]
+      properties:
+        session_id: { type: string }
+        revision: { type: integer }
+        outcome: { enum: [created, noop] }
+        message_count: { type: integer }
+    Conflict:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string }
+        current_revision: { type: integer, description: Stored revision, 0 if the session is unknown. }
+        expected_revision: { type: integer, description: 'Patch refusals: the base_revision to use.' }

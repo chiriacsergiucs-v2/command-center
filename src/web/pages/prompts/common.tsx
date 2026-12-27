@@ -1,0 +1,188 @@
+import { closestCenter, DndContext, type DragEndEvent, KeyboardSensor, PointerSensor, useSensor, useSensors } from '@dnd-kit/core';
+import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
+import { type ReactNode, useCallback, useEffect, useState } from 'react';
+import type { DiffPart } from '../../../shared/prompts.js';
+import { ApiError, api } from '../../api';
+import './prompts.css';
+
+export const message = (e: unknown) => (e instanceof Error ? e.message : 'Request failed');
+export const needsKey = (e: unknown) => e instanceof ApiError && e.status === 409 && e.message === 'API key required';
+export const newId = () => `c_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+export const label = (kind: string) => kind.replaceAll('_', ' ');
+export const when = (iso: string) => new Date(iso).toLocaleString();
+
+export function useLoad<T>(path: string) {
+  const [state, setState] = useState<{ path: string; data?: T; error?: string }>({ path });
+  const [tick, setTick] = useState(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: tick is not read; changing it is how reload() refetches
+  useEffect(() => {
+    let live = true;
+    api<T>(path).then(
+      (data) => live && setState({ path, data }),
+      (e: unknown) => live && setState((s) => ({ ...s, path, error: message(e) })),
+    );
+    return () => {
+      live = false;
+    };
+  }, [path, tick]);
+  const reload = useCallback(() => setTick((t) => t + 1), []);
+  return { data: state.data, error: state.error, reload };
+}
+
+/** Runs one async action at a time and keeps its error for display. */
+export function useAction() {
+  const [error, setError] = useState<unknown>(null);
+  const [busy, setBusy] = useState(false);
+  const run = useCallback(async (action: () => Promise<unknown>) => {
+    setError(null);
+    setBusy(true);
+    try {
+      await action();
+      return true;
+    } catch (e) {
+      setError(e);
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+  return { error, busy, run, clear: () => setError(null) };
+}
+
+export function ErrorNote({ error, retry }: { error: unknown; retry?: () => void }) {
+  if (!error) return null;
+  if (needsKey(error)) return <KeyRequired />;
+  return (
+    <p className="error" role="alert">
+      {typeof error === 'string' ? error : message(error)}
+      {retry && (
+        <>
+          {' '}
+          <button type="button" onClick={retry}>
+            Retry
+          </button>
+        </>
+      )}
+    </p>
+  );
+}
+
+export function KeyRequired() {
+  return (
+    <p className="ps-notice" role="status">
+      <strong>API key required.</strong> AI actions need an Anthropic API key. Add one in Settings; everything else works without it.
+    </p>
+  );
+}
+
+/** Two-step in-page confirmation. */
+export function Confirm({
+  children,
+  question,
+  confirmLabel = 'Confirm',
+  onConfirm,
+  disabled,
+}: {
+  children: ReactNode;
+  question: string;
+  confirmLabel?: string;
+  onConfirm: () => void;
+  disabled?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  if (!open)
+    return (
+      <button type="button" disabled={disabled} onClick={() => setOpen(true)}>
+        {children}
+      </button>
+    );
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: an inline confirmation group, not a set of form fields, so <fieldset> does not fit
+    <span className="ps-confirm" role="group" aria-label={question}>
+      <span>{question}</span>
+      <button
+        type="button"
+        className="primary"
+        // biome-ignore lint/a11y/noAutofocus: focus moves to the confirmation the user just asked for
+        autoFocus
+        onClick={() => {
+          setOpen(false);
+          onConfirm();
+        }}
+      >
+        {confirmLabel}
+      </button>
+      <button type="button" onClick={() => setOpen(false)}>
+        Cancel
+      </button>
+    </span>
+  );
+}
+
+export function DiffView({ parts, side }: { parts: DiffPart[]; side?: 'before' | 'after' }) {
+  const shown = parts.filter((p) => (side === 'before' ? p.type !== 'added' : side === 'after' ? p.type !== 'removed' : true));
+  return (
+    <pre className="ps-text">
+      {shown.map((p, i) =>
+        // biome-ignore lint/suspicious/noArrayIndexKey: diff parts are static text with no state and repeat, so position is their identity
+        p.type === 'added' ? <ins key={i}>{p.value}</ins> : p.type === 'removed' ? <del key={i}>{p.value}</del> : <span key={i}>{p.value}</span>,
+      )}
+    </pre>
+  );
+}
+
+function SortableRow({ id, name, children }: { id: string; name: string; children: ReactNode }) {
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id });
+  return (
+    <li ref={setNodeRef} className="card ps-row" style={{ transform: CSS.Translate.toString(transform), transition, opacity: isDragging ? 0.6 : 1 }}>
+      <button
+        type="button"
+        className="ps-handle"
+        ref={setActivatorNodeRef}
+        {...attributes}
+        {...listeners}
+        aria-label={`Reorder ${name}. Press space, then arrow keys.`}
+      >
+        ⠿
+      </button>
+      <div className="ps-grow">{children}</div>
+    </li>
+  );
+}
+
+export function SortableList<T extends { id: string }>({
+  items,
+  onReorder,
+  name,
+  render,
+}: {
+  items: T[];
+  onReorder: (items: T[]) => void;
+  name: (item: T, index: number) => string;
+  render: (item: T, index: number) => ReactNode;
+}) {
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
+  const end = ({ active, over }: DragEndEvent) => {
+    if (!over || active.id === over.id) return;
+    const from = items.findIndex((i) => i.id === active.id);
+    const to = items.findIndex((i) => i.id === over.id);
+    if (from >= 0 && to >= 0) onReorder(arrayMove(items, from, to));
+  };
+  return (
+    <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={end}>
+      <SortableContext items={items.map((i) => i.id)} strategy={verticalListSortingStrategy}>
+        <ol className="ps-list">
+          {items.map((item, i) => (
+            <SortableRow key={item.id} id={item.id} name={name(item, i)}>
+              {render(item, i)}
+            </SortableRow>
+          ))}
+        </ol>
+      </SortableContext>
+    </DndContext>
+  );
+}
