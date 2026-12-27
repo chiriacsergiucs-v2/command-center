@@ -83,3 +83,5 @@ Max loops: 5 unless the project sets another.
 - Ruling: branch is wtf_is_dis/magical-thompson-vq1miq, not task/T1 — session instructions allow no other branch — cost if wrong: branch rename.
 - T1 verified; C1-C5 pass. C6 review interrupted once by user (model switch), rerun.
 - debt: no draft PR — remote has no base branch.
+- C6 review ran once (non-writer): 17 blocking findings. Fix wave 1 applied; SQL executes and deletes cascade cleanly; C1-C5 pass again.
+- debt: fix wave 1 was checked by the writer only (runner rule: one review).

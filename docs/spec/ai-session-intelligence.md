@@ -47,17 +47,17 @@ Each requirement has an ID (R-section-n) so later goals can trace it.
 
 **Section 5 — Dynamic collections**
 - R-5.1 User-defined collections: name, slug, description, fields, statuses, extraction instructions, associated rules.
-- R-5.2 Field types: text, long text, number, money (amount + currency), date, url, enum, boolean, multi-select, reference to another item, entity.
+- R-5.2 Field types: text, long text, number, money (amount + currency), date, url, enum, boolean, multi-select, reference to another item, entity, list of records (with a sub-field schema).
 - R-5.3 Extraction instructions per collection: natural-language guidance plus a JSON schema derived from the fields.
 - R-5.4 Views: table, card, list; filters, sort, group-by per view; saved views.
 - R-5.5 Custom statuses per collection, with transitions optional.
 - R-5.6 Manual editing with optimistic concurrency (`version` column).
 - R-5.7 Duplicate detection (normalised key per collection: configurable fields, plus fuzzy title match) and merge (keeps history; loser marked `merged_into`).
-- R-5.8 Source-session references (item ↔ session/message links with role: origin, update, contradiction).
+- R-5.8 Source-session references (item ↔ session/message links with role: origin, update, contradiction, research).
 - R-5.9 Item history: append-only revisions with actor (user, rule run, prompt execution) and diff.
 - R-5.10 Export: CSV and JSON per collection, respecting filters.
-- R-5.11 Reprocessing: re-run a collection's rules over selected historical sessions; idempotent per (rule, session revision).
-- R-5.12 Wishlist Validator is a seeded collection template with fields: product name, category, brand, model, price, currency, retailer, product link, alternatives, advantages, disadvantages, purchase considerations, research date, original conversation reference, purchase status, plus a Romania relevance flag. It uses the same engine; no hardcoded feature code. Repeated research on the same product consolidates into one item with history of findings (R-5.9).
+- R-5.11 Reprocessing: re-run a collection's rules over selected historical sessions; automatic runs are idempotent per (rule version, session revision); reprocess is an explicit new run that updates, not duplicates, items through dedupe keys.
+- R-5.12 Wishlist Validator is a seeded collection template with fields: product name, category, brand, model, price, currency, retailer, product link (retailer, price, currency, link and date are also kept per finding in an `offers` list field), alternatives, advantages, disadvantages, purchase considerations, research date, original conversation reference, purchase status, plus a Romania relevance flag. It uses the same engine; no hardcoded feature code. Repeated research on the same product consolidates into one item with history of findings (R-5.9). It is created at first-run setup (editable and deletable) with its rules enabled: a semantic rule matching product research, shopping, comparisons or purchase recommendations relevant to Romania (RON prices, Romanian retailers or `.ro` links, Romanian-language shopping talk, or an explicit mention of Romania), then entity extraction and add-or-update item. Unclear relevance is added with the flag off and left unreviewed. The rule needs an API key; without one it is queued and shown as pending.
 
 **Section 6 — Dashboard**
 - R-6.1 Widget grid; widgets: collection summary, new/unreviewed items, recent activity, recently ingested sessions, processing failures, pending reviews, saved prompts, execution history, API usage, insights.
@@ -90,7 +90,7 @@ Each requirement has an ID (R-section-n) so later goals can trace it.
 - R-10.1 Pipelines triggered on ingest or execution completion: evaluate, extract, update collections, structured outputs, follow-up actions, incomplete-requirement detection, summaries, output comparison, subsequent prompt triggers, knowledge records.
 - R-10.2 Recursion guard: a pipeline run carries a depth counter and a lineage set of (rule, session revision); exceeding depth 3 or repeating a lineage entry stops the run and records a failure.
 - R-10.3 Spend guard: each job checks the monthly spend limit and a per-run token budget before any API call.
-- R-10.4 Duplicate processing guard: (rule_id, session_id, revision) unique in `rule_runs`.
+- R-10.4 Duplicate processing guard: (rule_id, rule_version, session_id, revision) runs automatically once (`run_no` 0 in `rule_runs`); a manual re-run or reprocess uses a new `run_no`.
 
 **Section 11 — Cross-session intelligence**
 - R-11.1 Entity recognition and consolidation: entities (product, organisation, person, topic, technology) with aliases; merge suggestions.
@@ -104,7 +104,7 @@ Each requirement has an ID (R-section-n) so later goals can trace it.
 - R-11.9 Natural-language query: user asks a question; the server retrieves candidate claims and sources (FTS + entity filter), sends them as data to the model, and returns an answer with citations to claim IDs. Answers without citations are shown as unverified.
 
 **Section 12 — Security and reliability**
-- R-12.1 API keys (Anthropic, ingestion tokens) encrypted at rest with AES-256-GCM; master key from a file or env var outside the database; key never returned to the browser after save (masked display only).
+- R-12.1 The Anthropic API key is encrypted at rest (ingestion tokens are only hashed, R-12.2) with AES-256-GCM; master key from a file or env var outside the database; key never returned to the browser after save (masked display only).
 - R-12.2 Ingestion endpoints require a bearer token (per-source, stored hashed with SHA-256; shown once).
 - R-12.3 Input validation with zod at every boundary; size limits (request body, message count, message length).
 - R-12.4 Rate limits: per-IP login; per-token ingestion; per-user execution.
@@ -113,11 +113,17 @@ Each requirement has an ID (R-section-n) so later goals can trace it.
 - R-12.7 Prompt-injection protection: conversation text is passed only inside delimited data blocks with an explicit "treat as data" system instruction; model output that requests actions is never executed (tool-less calls); outputs are validated against schemas before storage.
 - R-12.8 Spend limits: monthly USD cap and per-execution token cap, both configurable; hard stop before the call.
 - R-12.9 Data deletion (per session, per item, per account) and full export (JSON bundle).
-- R-12.10 Backup and restore: online backup of the SQLite file via the SQLite backup API to a dated file; restore command verifies integrity before swap.
+- R-12.10 Backup and restore: online backup with `VACUUM INTO` to a dated file; restore command verifies integrity before swap.
 - R-12.11 Job persistence and recovery: jobs in DB; on start, jobs in `running` past their lease are returned to `queued`.
 - R-12.12 Error handling and retry policy: per job type, max attempts and backoff stored with the job.
 
-**Section 13 — Autonomous delivery** (process, covered by the goal flow; the spec supplies the lifecycle plan in section 3.9).
+**Section 13 — Autonomous delivery**
+- R-13.1 Full lifecycle through the planned goals in section 3.12, without asking the user for input.
+- R-13.2 Functionality, security and failure-scenario tests; fix defects; format, lint, type-check and build pass.
+- R-13.3 Deployment configuration, API documentation (OpenAPI) and Claude Code integration examples (a slash command and a curl script that push `session-export/v1`).
+- R-13.4 A decision ledger of every decision, trade-off and limitation.
+- R-13.5 No mock implementations or placeholders in delivered features.
+- R-13.6 Browsers: current evergreen browsers with JavaScript modules.
 
 **Section 14 — Definition of done**: mapped in section 7.
 
@@ -131,13 +137,30 @@ Each requirement has an ID (R-section-n) so later goals can trace it.
 | 5 Dynamic collections | 1.1 R-5.*, 4 (collections, fields, items, item_revisions), 5.4 | covered |
 | 6 Dashboard | 1.1 R-6.*, 5.2 | covered |
 | 7 Prompt Studio | 1.1 R-7.*, 4 (prompts, prompt_versions, snippets), 5.5 | covered |
-| 8 Preprocessing | 1.1 R-8.*, 3.5, 4 (preprocess_pipelines, preprocess_steps) | covered |
+| 8 Preprocessing | 1.1 R-8.*, 3.5, 4 (pipelines, pipeline_steps) | covered |
 | 9 Execution | 1.1 R-9.*, 3.6, 4 (executions, execution_messages, api_usage) | covered |
-| 10 Postprocessing | 1.1 R-10.*, 3.4 (lineage), 4 (rule_runs) | covered |
+| 10 Postprocessing | 1.1 R-10.*, 3.8 (lineage), 4 (rule_runs) | covered |
 | 11 Cross-session | 1.1 R-11.*, 4 (entities, claims, claim_sources, decisions) | covered |
 | 12 Security and reliability | 1.1 R-12.*, 3.7, 3.8, 4 (audit_log, jobs, api_tokens, settings) | covered |
-| 13 Autonomous delivery | goal flow; section 6 ledger, section 3.9 plan | covered (process) |
+| 13 Autonomous delivery | R-13.*, section 3.12, section 6 | covered (process) |
 | 14 Definition of done | section 7 | covered |
+
+Per bullet, in master-prompt order:
+
+| Section | Bullet → requirement |
+|---|---|
+| 2 | TypeScript 2.1; database 2.2; auth 2.3; responsive 2.4; deployable 2.5; Anthropic 2.6; modular 2.7; no paid services 2.8 |
+| 3 | secure API 3.1; active/archived 3.2; full/incremental 3.3; ids/revisions 3.4; messages 3.5; associations 3.6; tags/time 3.7; idempotent 3.8-3.9; manual import 3.10; search 3.11; history/retry 3.12; no private access 3.13 |
+| 4 | engine 4.1; nesting 4.2; operators 4.3; targets 4.4; all eleven actions 4.5; deterministic/AI 4.6 |
+| 5 | fields 5.2; instructions 5.3; rules 5.1 + collection_rules; views 5.4; statuses 5.5; editing 5.6; dedupe/merge 5.7; sources 5.8; history 5.9; export 5.10; reprocess 5.11; wishlist 5.12 |
+| 6 | all ten widgets 6.1; rearrange/configure 6.2; navigation 6.3 |
+| 7 | library 7.1; editor behaviours 7.2; protection 7.3; diff/rollback 7.4; snippets 7.5; composer 7.6 |
+| 8 | ten operations 8.1; history view 8.2; (design) 8.3 |
+| 9 | model/params 9.1; streaming/cancel 9.2; multi-turn 9.3; retries 9.4; cost 9.5; history/re-run 9.6; pipeline eligibility 9.7 |
+| 10 | ten operations 10.1; safeguards 10.2-10.4 |
+| 11 | entities 11.1; trends 11.2; contradictions 11.3; topics/related 11.4; unresolved 11.5; decisions 11.6; gaps 11.7; traceability 11.8; NL query 11.9 |
+| 12 | keys 12.1; ingest auth 12.2; validation 12.3; rate limits 12.4; integrity 12.5; audit 12.6; injection 12.7; spend 12.8; delete/export 12.9; backup 12.10; jobs 12.11; retry 12.12 |
+| 14 | section 7 |
 
 Open items: none in coverage. Open technical questions are listed in section 8.
 
@@ -151,12 +174,12 @@ Open items: none in coverage. Open technical questions are listed in section 8.
 | E2 | Same session pushed twice with different content at same revision | Conflict record, not overwrite (R-3.9). |
 | E3 | Patch arrives before base revision | Reject with 409 and `expected_revision`; client resends full snapshot. |
 | E4 | Session archived then reactivated | Status is a field; reactivation creates a new revision. |
-| E5 | Very large sessions (thousands of messages) | Max 2,000 messages per revision and 200 KB per message; larger payloads chunked by patch mode. |
+| E5 | Very large sessions (thousands of messages) | Max 2,000 messages per request and 200 KB per message; longer sessions are sent as several patches. |
 | E6 | Regex catastrophic backtracking | Regex evaluated with a linear-time engine (RE2 via `re2` package) or with timeout and max input length; decision: use `re2` bindings if they install on Docker `node:22-slim`, else a per-match time budget of 50 ms. Open question O1. |
 | E7 | Semantic classification cost | Cached per (rule version, session revision, label set); counted against spend limit. |
 | E8 | Rule loops (rule A triggers B triggers A) | Recursion guard (R-10.2). |
 | E9 | Model returns invalid JSON or violates schema | Structured outputs are primary; on schema failure, one retry with the validation error, then job failure. |
-| E10 | Model refusal (`stop_reason: refusal`) | Recorded as a failed execution with category; not retried automatically. |
+| E10 | Model refusal (`stop_reason: refusal`) | Recorded as an execution with status `refused` and its category; not retried automatically. |
 | E11 | Model deprecation or unknown model id | Model list fetched from Models API and cached 24 h; unknown ids rejected at save. |
 | E12 | Key rotated while jobs run | Each job reads the key at start; running jobs finish with the old key. |
 | E13 | Two users on one instance | Single-owner by default (one admin account created at setup); multi-user is a non-goal for v1 and is listed in section 8. |
@@ -168,7 +191,7 @@ Open items: none in coverage. Open technical questions are listed in section 8.
 | E19 | Composer conditional on undefined variable | Evaluates to false and emits a validation warning. |
 | E20 | Snippet parameter missing at assembly | Assembly blocked with the list of missing parameters. |
 | E21 | Template cycle (A includes B includes A) | Detected at save; rejected. |
-| E22 | Backup while writing | SQLite online backup API (consistent snapshot). |
+| E22 | Backup while writing | `VACUUM INTO` (consistent snapshot). |
 | E23 | Restore to a newer schema version | Refused; restore only to same or older migration level, then migrate forward. |
 | E24 | Disk full during ingestion | Transaction rolls back; job marked failed; dashboard shows failure. |
 | E25 | Job lease expires while worker is alive (slow model call) | Lease renewed by heartbeat every 30 s; recovery only after lease + grace. |
@@ -177,7 +200,7 @@ Open items: none in coverage. Open technical questions are listed in section 8.
 | E28 | Prompt injection inside a session message telling the system to change rules | Messages are data; no tool access; rule edits only via authenticated UI/API (R-12.7). |
 | E29 | Ingestion token leaked | Token revoke immediately effective; audit entry. |
 | E30 | Offline or self-hosted without internet | Ingestion, search, collections, prompts work offline; execution shows a clear "API unreachable" state. |
-| E31 | Browser without JavaScript modules | Not supported; stated in requirements. |
+| E31 | Browser without JavaScript modules | Not supported (R-13.6). |
 | E32 | Mobile editing of long prompts | Editor is usable at 360 px width; diff view stacks vertically. |
 
 ---
@@ -193,7 +216,7 @@ Open items: none in coverage. Open technical questions are listed in section 8.
 | HTTP server | Hono + `@hono/node-server` | small, typed, works with zod validators |
 | Database | SQLite (WAL mode) via `better-sqlite3` | no paid service, single file backup |
 | ORM and migrations | Drizzle ORM + drizzle-kit SQL migrations | versioned SQL files in repo |
-| Search | SQLite FTS5 (external-content tables) | probe-verified in this environment |
+| Search | SQLite FTS5 (one regular FTS table kept in sync by the app) | probe-verified in this environment |
 | Validation and shared types | zod in `packages/contracts` | one schema for API, UI, jobs |
 | Web | Vite + React + TypeScript, TanStack Query, React Router | responsive SPA served by the server in production |
 | Drag and drop | dnd-kit | accessible keyboard DnD |
@@ -246,6 +269,8 @@ Each domain module in `packages/core/src/<module>` exports only `index.ts`. Cros
 }
 ```
 
+The token's source is authoritative; a different `source.id` in the payload is rejected. A revision lower than the current one returns 409. The server computes the content hash of the stored session itself; a client hash is only checked against the request body.
+
 Limits: 2,000 messages per request, 200 KB per message content, 10 MB per request body.
 
 ### 3.4 Ingestion flow
@@ -276,7 +301,7 @@ Limits: 2,000 messages per request, 200 KB per message content, 10 MB per reques
 
 - Session auth: Argon2id password hash (`argon2` package); session row with random 256-bit token stored hashed; cookie `HttpOnly; SameSite=Lax; Secure` on HTTPS.
 - CSRF: double-submit token on non-GET routes; ingestion uses bearer tokens (no CSRF needed).
-- Secrets: master key from `APP_MASTER_KEY_FILE` (or env); AES-256-GCM envelope for Anthropic key and token pepper. Rotation procedure documented; key never logged.
+- Secrets: master key from `APP_MASTER_KEY_FILE` (or env); AES-256-GCM envelope for the Anthropic key. Rotation procedure documented; key never logged.
 - Headers: strict CSP, `X-Content-Type-Options`, `Referrer-Policy: same-origin`.
 - Logging: structured JSON; secrets and message bodies are redacted (messages logged by id only).
 
@@ -287,7 +312,19 @@ Limits: 2,000 messages per request, 200 KB per message content, 10 MB per reques
 - Retry policy per job type: model calls 5 attempts, exponential backoff 2 s → 60 s with jitter; deterministic jobs 3 attempts.
 - Dead-letter: `dead` status after max attempts; visible on dashboard (processing failures widget).
 
-### 3.9 Delivery plan (section 13, steps 6-13)
+### 3.9 Collections engine
+
+Collection definition (fields, statuses, instructions) → generated JSON schema → extraction call → validation → dedupe key lookup → create item or append a revision and offers → `item_sources` rows per field → search index. Manual edits, merges and reprocessing go through the same module.
+
+### 3.10 Prompt Studio
+
+`prompts` module owns versions, protected spans, snippets, composition and assembly. Assembly is a pure function (composition + variables → text) used by the live preview and by execution. AI edit actions send only unprotected ranges as editable; the server rejects a proposal that changes a protected range.
+
+### 3.11 Deployment
+
+One container runs the API, static web app and job worker. A volume holds the database and backups; the master key is a mounted secret file. TLS terminates at a user-chosen reverse proxy. Health endpoint `/healthz`; migrations run at start.
+
+### 3.12 Delivery plan (section 13, steps 6-13)
 
 Planned follow-up goals, in order, each its own goal file:
 1. Foundation: monorepo, contracts, DB migrations, auth, audit, settings and encrypted key store, CI-equivalent scripts.
@@ -342,7 +379,8 @@ CREATE TABLE api_tokens (
   label TEXT NOT NULL,
   token_hash TEXT NOT NULL UNIQUE,
   created_at TEXT NOT NULL,
-  revoked_at TEXT
+  revoked_at TEXT,
+  last_used_at TEXT
 );
 
 CREATE TABLE audit_log (
@@ -354,7 +392,7 @@ CREATE TABLE audit_log (
   entity_id TEXT,
   detail_json TEXT NOT NULL DEFAULT '{}'
 );
--- append-only: triggers below forbid UPDATE and DELETE
+-- append-only: triggers below forbid UPDATE and DELETE; PRAGMA recursive_triggers = ON so REPLACE cannot bypass them
 CREATE TRIGGER audit_log_no_update BEFORE UPDATE ON audit_log
 BEGIN SELECT RAISE(ABORT, 'audit_log is append-only'); END;
 CREATE TRIGGER audit_log_no_delete BEFORE DELETE ON audit_log
@@ -377,13 +415,13 @@ CREATE TABLE projects (
 
 CREATE TABLE sessions (
   id TEXT PRIMARY KEY,
-  source_id TEXT NOT NULL REFERENCES sources(id),
+  source_id TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
   external_id TEXT NOT NULL,
   status TEXT NOT NULL CHECK (status IN ('active','archived')),
   title TEXT,
-  project_id TEXT REFERENCES projects(id),
-  repo_id TEXT REFERENCES projects(id),
-  workspace_id TEXT REFERENCES projects(id),
+  project_id TEXT REFERENCES projects(id) ON DELETE SET NULL,
+  repo_id TEXT REFERENCES projects(id) ON DELETE SET NULL,
+  workspace_id TEXT REFERENCES projects(id) ON DELETE SET NULL,
   model TEXT,
   client_version TEXT,
   started_at TEXT NOT NULL,
@@ -418,6 +456,13 @@ CREATE TABLE messages (
   model TEXT,
   UNIQUE (session_id, idx)
 );
+-- messages rows keep a stable id and are updated in place; every earlier text is kept here
+CREATE TABLE message_versions (
+  message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+  revision INTEGER NOT NULL,
+  content TEXT NOT NULL,
+  PRIMARY KEY (message_id, revision)
+);
 
 CREATE TABLE session_tags (
   session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
@@ -427,7 +472,7 @@ CREATE TABLE session_tags (
 
 CREATE TABLE ingest_events (
   id TEXT PRIMARY KEY,
-  token_id TEXT REFERENCES api_tokens(id),
+  token_id TEXT REFERENCES api_tokens(id) ON DELETE SET NULL,
   idempotency_key TEXT,
   request_hash TEXT NOT NULL,
   session_id TEXT REFERENCES sessions(id) ON DELETE SET NULL,
@@ -437,7 +482,7 @@ CREATE TABLE ingest_events (
   UNIQUE (token_id, idempotency_key)
 );
 
--- Full-text search over messages, sessions, items, prompts (external content)
+-- Full-text search over messages, sessions, items, prompts (app-maintained copy)
 CREATE VIRTUAL TABLE search_fts USING fts5(
   kind UNINDEXED, ref_id UNINDEXED, title, body,
   tokenize = 'unicode61 remove_diacritics 2'
@@ -456,6 +501,14 @@ CREATE TABLE rules (
   updated_at TEXT NOT NULL
 );
 
+CREATE TABLE rule_versions (
+  rule_id TEXT NOT NULL REFERENCES rules(id) ON DELETE CASCADE,
+  version INTEGER NOT NULL,
+  definition_json TEXT NOT NULL,   -- condition tree and actions as saved
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (rule_id, version)
+);
+
 CREATE TABLE rule_actions (
   id TEXT PRIMARY KEY,
   rule_id TEXT NOT NULL REFERENCES rules(id) ON DELETE CASCADE,
@@ -471,7 +524,7 @@ CREATE TABLE rule_actions (
 
 CREATE TABLE rule_runs (
   id TEXT PRIMARY KEY,
-  rule_id TEXT NOT NULL REFERENCES rules(id),
+  rule_id TEXT NOT NULL REFERENCES rules(id) ON DELETE CASCADE,
   rule_version INTEGER NOT NULL,
   session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
   session_revision INTEGER NOT NULL,
@@ -481,7 +534,8 @@ CREATE TABLE rule_runs (
   error TEXT,
   started_at TEXT,
   finished_at TEXT,
-  UNIQUE (rule_id, rule_version, session_id, session_revision)   -- R-10.4
+  run_no INTEGER NOT NULL DEFAULT 0,   -- 0 = automatic; manual re-run or reprocess uses the next number
+  UNIQUE (rule_id, rule_version, session_id, session_revision, run_no)   -- R-10.4
 );
 
 -- Collections
@@ -503,7 +557,7 @@ CREATE TABLE collection_fields (
   key TEXT NOT NULL,
   label TEXT NOT NULL,
   type TEXT NOT NULL CHECK (type IN (
-    'text','long_text','number','money','date','url','enum','boolean','multi_select','reference','entity')),
+    'text','long_text','number','money','date','url','enum','boolean','multi_select','reference','entity','list')),
   required INTEGER NOT NULL DEFAULT 0 CHECK (required IN (0,1)),
   options_json TEXT,              -- enum/multi_select values, money currencies
   position INTEGER NOT NULL,
@@ -523,11 +577,11 @@ CREATE TABLE collection_statuses (
 CREATE TABLE items (
   id TEXT PRIMARY KEY,
   collection_id TEXT NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
-  status_id TEXT REFERENCES collection_statuses(id),
+  status_id TEXT REFERENCES collection_statuses(id) ON DELETE SET NULL,
   title TEXT NOT NULL,
   data_json TEXT NOT NULL,          -- validated against collection_fields
   dedupe_key TEXT,
-  merged_into_id TEXT REFERENCES items(id),
+  merged_into_id TEXT REFERENCES items(id) ON DELETE SET NULL,
   reviewed INTEGER NOT NULL DEFAULT 0 CHECK (reviewed IN (0,1)),
   version INTEGER NOT NULL DEFAULT 1 CHECK (version >= 1),   -- R-5.6
   created_at TEXT NOT NULL,
@@ -553,7 +607,10 @@ CREATE TABLE item_sources (
   session_id TEXT REFERENCES sessions(id) ON DELETE SET NULL,
   message_id TEXT REFERENCES messages(id) ON DELETE SET NULL,
   role TEXT NOT NULL CHECK (role IN ('origin','update','contradiction','research')),
-  rule_run_id TEXT REFERENCES rule_runs(id),
+  rule_run_id TEXT REFERENCES rule_runs(id) ON DELETE SET NULL,
+  field_key TEXT,      -- which item field this source supports; null = whole item
+  char_start INTEGER,
+  char_end INTEGER,
   excerpt TEXT,
   source_deleted INTEGER NOT NULL DEFAULT 0 CHECK (source_deleted IN (0,1)),   -- E26
   created_at TEXT NOT NULL
@@ -603,35 +660,60 @@ CREATE TABLE snippets (
   updated_at TEXT NOT NULL
 );
 
+-- Composition belongs to a prompt version, so rollback restores it. When a version has composition
+-- items, prompt_versions.body is the assembled snapshot; otherwise body is the edited text itself.
+CREATE TABLE component_groups (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  components_json TEXT NOT NULL,   -- reusable group, copied into a composition on insert
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE snippet_versions (
+  snippet_id TEXT NOT NULL REFERENCES snippets(id) ON DELETE CASCADE,
+  version INTEGER NOT NULL,
+  body TEXT NOT NULL,
+  parameters_json TEXT NOT NULL DEFAULT '[]',
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (snippet_id, version)
+);
+
 CREATE TABLE prompt_composition_items (
   id TEXT PRIMARY KEY,
-  prompt_id TEXT NOT NULL REFERENCES prompts(id) ON DELETE CASCADE,
+  prompt_version_id TEXT NOT NULL REFERENCES prompt_versions(id) ON DELETE CASCADE,
+  parent_item_id TEXT REFERENCES prompt_composition_items(id) ON DELETE CASCADE,  -- children of a group or conditional
   position INTEGER NOT NULL,
   kind TEXT NOT NULL CHECK (kind IN ('snippet','text','group','template','conditional')),
   ref_id TEXT,                       -- snippet / group / nested prompt id
   inline_text TEXT,
   condition_expr TEXT,               -- e.g. "lang == 'ro'"; null unless conditional
-  requires_item_id TEXT REFERENCES prompt_composition_items(id),
-  UNIQUE (prompt_id, position)
+  requires_item_id TEXT REFERENCES prompt_composition_items(id) ON DELETE SET NULL,
+  UNIQUE (prompt_version_id, parent_item_id, position)
 );
 
 -- Preprocessing and executions
-CREATE TABLE preprocess_pipelines (
+CREATE TABLE pipelines (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
+  stage TEXT NOT NULL CHECK (stage IN ('pre','post')),
+  trigger TEXT CHECK (trigger IN ('ingest','execution_completed','manual')),   -- post stage only
+  enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0,1)),
   is_default INTEGER NOT NULL DEFAULT 0 CHECK (is_default IN (0,1)),
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
 
-CREATE TABLE preprocess_steps (
+CREATE TABLE pipeline_steps (
   id TEXT PRIMARY KEY,
-  pipeline_id TEXT NOT NULL REFERENCES preprocess_pipelines(id) ON DELETE CASCADE,
+  pipeline_id TEXT NOT NULL REFERENCES pipelines(id) ON DELETE CASCADE,
   position INTEGER NOT NULL,
   kind TEXT NOT NULL CHECK (kind IN (
     'inject_context','apply_snippet','resolve_variables','retrieve_sessions',
     'retrieve_collection','enforce_mandatory','optimise_structure','remove_redundant',
-    'validate_completeness','project_rules')),
+    'validate_completeness','project_rules',
+    'evaluate','extract','update_collections','structured_output','follow_ups',
+    'detect_incomplete','summarise','compare_outputs','trigger_prompt','create_record')),
   config_json TEXT NOT NULL,
   uses_ai INTEGER NOT NULL DEFAULT 0 CHECK (uses_ai IN (0,1)),
   UNIQUE (pipeline_id, position)
@@ -641,8 +723,8 @@ CREATE TABLE executions (
   id TEXT PRIMARY KEY,
   prompt_id TEXT REFERENCES prompts(id) ON DELETE SET NULL,
   prompt_version INTEGER,
-  parent_execution_id TEXT REFERENCES executions(id),
-  pipeline_id TEXT REFERENCES preprocess_pipelines(id),
+  parent_execution_id TEXT REFERENCES executions(id) ON DELETE SET NULL,
+  pipeline_id TEXT REFERENCES pipelines(id) ON DELETE SET NULL,
   model TEXT NOT NULL,
   params_json TEXT NOT NULL,
   original_input TEXT NOT NULL,
@@ -674,10 +756,12 @@ CREATE TABLE execution_messages (
 CREATE TABLE api_usage (
   id TEXT PRIMARY KEY,
   at TEXT NOT NULL,
-  purpose TEXT NOT NULL CHECK (purpose IN ('execution','rule_ai','summary','query','classification')),
+  purpose TEXT NOT NULL CHECK (purpose IN ('execution','rule_ai','summary','query','classification','preprocess','postprocess','key_test')),
   model TEXT NOT NULL,
   input_tokens INTEGER NOT NULL,
   output_tokens INTEGER NOT NULL,
+  cache_read_tokens INTEGER NOT NULL DEFAULT 0,
+  cache_write_tokens INTEGER NOT NULL DEFAULT 0,
   cost_usd_micros INTEGER NOT NULL,
   job_id TEXT,
   execution_id TEXT
@@ -688,6 +772,8 @@ CREATE TABLE price_table (
   effective_from TEXT NOT NULL,
   input_per_mtok_usd_micros INTEGER NOT NULL CHECK (input_per_mtok_usd_micros >= 0),
   output_per_mtok_usd_micros INTEGER NOT NULL CHECK (output_per_mtok_usd_micros >= 0),
+  cache_read_per_mtok_usd_micros INTEGER NOT NULL DEFAULT 0,
+  cache_write_per_mtok_usd_micros INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (model, effective_from)
 );
 
@@ -695,7 +781,7 @@ CREATE TABLE price_table (
 CREATE TABLE jobs (
   id TEXT PRIMARY KEY,
   type TEXT NOT NULL CHECK (type IN (
-    'process_session','run_rule','model_call','execute_prompt','reprocess','aggregate','export','backup','notify')),
+    'process_session','run_rule','run_pipeline','model_call','execute_prompt','reprocess','aggregate','export','backup','notify')),
   status TEXT NOT NULL CHECK (status IN ('queued','running','succeeded','failed','cancelled','dead')),
   payload_json TEXT NOT NULL,
   attempts INTEGER NOT NULL DEFAULT 0,
@@ -703,7 +789,7 @@ CREATE TABLE jobs (
   run_after TEXT NOT NULL,
   lease_until TEXT,
   last_error TEXT,
-  parent_job_id TEXT REFERENCES jobs(id),
+  parent_job_id TEXT REFERENCES jobs(id) ON DELETE SET NULL,
   depth INTEGER NOT NULL DEFAULT 0 CHECK (depth BETWEEN 0 AND 3),
   lineage_json TEXT NOT NULL DEFAULT '[]',
   dedupe_key TEXT UNIQUE,            -- R-10.4 for process-level jobs
@@ -740,7 +826,7 @@ CREATE TABLE entities (
   id TEXT PRIMARY KEY,
   kind TEXT NOT NULL CHECK (kind IN ('product','organisation','person','topic','technology','other')),
   canonical_name TEXT NOT NULL,
-  merged_into_id TEXT REFERENCES entities(id),
+  merged_into_id TEXT REFERENCES entities(id) ON DELETE SET NULL,
   UNIQUE (kind, canonical_name)
 );
 
@@ -752,13 +838,13 @@ CREATE TABLE entity_aliases (
 
 CREATE TABLE claims (
   id TEXT PRIMARY KEY,
-  subject_entity_id TEXT REFERENCES entities(id),
+  subject_entity_id TEXT REFERENCES entities(id) ON DELETE SET NULL,
   predicate TEXT NOT NULL,
   value_text TEXT NOT NULL,
   value_num REAL,
   observed_at TEXT NOT NULL,
-  rule_run_id TEXT REFERENCES rule_runs(id),
-  execution_id TEXT REFERENCES executions(id),
+  rule_run_id TEXT REFERENCES rule_runs(id) ON DELETE SET NULL,
+  execution_id TEXT REFERENCES executions(id) ON DELETE SET NULL,
   status TEXT NOT NULL DEFAULT 'asserted' CHECK (status IN ('asserted','superseded','disputed')),
   created_at TEXT NOT NULL
 );
@@ -786,7 +872,9 @@ CREATE TABLE decisions (
   id TEXT PRIMARY KEY,
   summary TEXT NOT NULL,
   status TEXT NOT NULL CHECK (status IN ('open','decided','reversed')),
-  decided_claim_id TEXT REFERENCES claims(id),
+  decided_claim_id TEXT REFERENCES claims(id) ON DELETE SET NULL,
+  session_id TEXT REFERENCES sessions(id) ON DELETE SET NULL,
+  message_id TEXT REFERENCES messages(id) ON DELETE SET NULL,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -798,6 +886,55 @@ CREATE TABLE knowledge_gaps (
   description TEXT NOT NULL,
   detected_at TEXT NOT NULL,
   resolved_at TEXT
+);
+
+-- Results of actions and postprocessing
+CREATE TABLE knowledge_records (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL CHECK (kind IN ('summary','category','requirement','open_question','follow_up',
+    'incomplete_requirement','evaluation','comparison','structured_output','knowledge')),
+  body TEXT NOT NULL,
+  data_json TEXT NOT NULL DEFAULT '{}',
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','resolved','dismissed')),
+  session_id TEXT REFERENCES sessions(id) ON DELETE SET NULL,
+  message_id TEXT REFERENCES messages(id) ON DELETE SET NULL,
+  char_start INTEGER,
+  char_end INTEGER,
+  excerpt TEXT,
+  rule_run_id TEXT REFERENCES rule_runs(id) ON DELETE SET NULL,
+  execution_id TEXT REFERENCES executions(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE pipeline_runs (
+  id TEXT PRIMARY KEY,
+  pipeline_id TEXT NOT NULL REFERENCES pipelines(id) ON DELETE CASCADE,
+  session_id TEXT REFERENCES sessions(id) ON DELETE CASCADE,
+  session_revision INTEGER,
+  execution_id TEXT REFERENCES executions(id) ON DELETE CASCADE,
+  run_no INTEGER NOT NULL DEFAULT 0,
+  depth INTEGER NOT NULL DEFAULT 0 CHECK (depth BETWEEN 0 AND 3),
+  status TEXT NOT NULL CHECK (status IN ('queued','running','succeeded','failed','skipped')),
+  error TEXT,
+  started_at TEXT,
+  finished_at TEXT,
+  UNIQUE (pipeline_id, session_id, session_revision, run_no)
+);
+
+CREATE TABLE saved_views (
+  id TEXT PRIMARY KEY,
+  collection_id TEXT NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  layout TEXT NOT NULL CHECK (layout IN ('table','cards','list')),
+  config_json TEXT NOT NULL,   -- filters, sort, group-by, columns
+  UNIQUE (collection_id, name)
+);
+
+CREATE TABLE collection_rules (
+  collection_id TEXT NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
+  rule_id TEXT NOT NULL REFERENCES rules(id) ON DELETE CASCADE,
+  PRIMARY KEY (collection_id, rule_id)
 );
 
 -- Dashboard
@@ -852,7 +989,7 @@ Indexes not listed above are added with each module. Data removal (R-12.9) delet
 - Table: sticky header, inline edit on double-click or Enter, column resize, keyboard navigation.
 - Item drawer (side sheet on desktop, full screen on mobile): all fields, status, sources with excerpts (link to session message), history timeline with diffs, duplicates with Merge action.
 - Collection settings: fields (add, reorder, type, options), statuses (add, reorder, terminal), extraction instructions (text area with preview of the generated schema), associated rules, dedupe fields, Export, Reprocess (choose sessions by filter, shows count and estimated model calls before confirm).
-- Wishlist Validator appears in the collection list as a template with "Create from template" (copies fields, statuses, instructions and rules).
+- Wishlist Validator appears in the collection list from first-run setup; "Create from template" makes further copies (fields, statuses, instructions and rules).
 
 ### 5.5 Rules (rule builder)
 
@@ -894,7 +1031,13 @@ Indexes not listed above are added with each module. Data removal (R-12.9) delet
 - Audit log viewer with filters.
 - Account: password change, timezone.
 
-### 5.10 Empty, error and loading states
+### 5.10 First run, login and pipelines
+
+- First run: create the owner account, optionally add the Anthropic key, seed the Wishlist collection, show the first ingestion token. Login screen afterwards.
+- Pipeline editor (Settings → Pipelines): pre and post tabs; add, reorder and configure steps; choose the trigger for post pipelines; enable or disable; run history.
+- Run panel also has system prompt, temperature (where the model accepts it) and thinking mode, and a reply box under the output for further turns.
+
+### 5.10a Empty, error and loading states
 
 - Every list has an empty state with a single next action (for example "Send your first session" with the ingestion curl example).
 - Errors: inline with retry; API quota errors show current spend and cap.
@@ -918,7 +1061,7 @@ Each entry: Ruling — why — cost if wrong.
 - Ruling: Anthropic key encrypted with AES-256-GCM, master key outside DB — protects key in a stolen DB file — cost if wrong: losing master key makes stored key unrecoverable (user re-enters it).
 - Ruling: default model `claude-opus-5-6`; model list from API — master prompt default; user may change — cost if wrong: higher spend per call; spend caps protect.
 - Ruling: structured outputs for extraction; schema failures retried once — reduces parse errors — cost if wrong: extra call on failure.
-- Ruling: single-owner account in v1 — master prompt does not ask for multi-user — cost if wrong: schema and permission work later (user_id columns already present).
+- Ruling: single-owner account in v1 — master prompt does not ask for multi-user — cost if wrong: schema and permission work later (most tables have no `user_id`; a migration would add it).
 - Ruling: regex via RE2 if it installs, else time-budgeted engine — prevents ReDoS on user-supplied patterns — cost if wrong: some PCRE-only syntax unsupported; documented.
 - Ruling: tests against a local fake Anthropic API — no key in this environment; deterministic — cost if wrong: a live smoke test needs a user key (optional manual step).
 - Ruling: no mock implementations in the shipped app; fake API is test-only — master prompt section 13 forbids placeholders in delivered features — cost if wrong: none for shipped code.
@@ -927,6 +1070,12 @@ Each entry: Ruling — why — cost if wrong.
 - Ruling: maker picks general-purpose for the single spec task — repo has no project agents — cost if wrong: none for one task.
 - Ruling: no first-prompt picker and no brainstorming skill — master prompt forbids requesting input — cost if wrong: none.
 - Ruling: cost of Anthropic calls shown in USD from a user-editable price table — prices change; table is versioned — cost if wrong: displayed cost differs from the bill; billing is authoritative.
+
+- Ruling: request limits 2,000 messages, 200 KB per message, 10 MB body — bounded memory — cost if wrong: clients must send more patches.
+- Ruling: pipeline and rule depth limit 3 — stops loops and runaway spend — cost if wrong: deeper chains are cut; raise the constant.
+- Ruling: duplicate key for products is brand plus model; no currency conversion — avoids wrong merges and invented rates — cost if wrong: manual merges; no cross-currency compare.
+- Ruling: keep the last 14 backups — bounded disk — cost if wrong: older restore points lost.
+- Ruling: Wishlist is seeded and enabled at first run — the master prompt says identify automatically — cost if wrong: unwanted model calls; disable the rules.
 
 Limitations recorded:
 - L1: no code in this step; all behaviour is specified, not verified.
@@ -946,11 +1095,11 @@ Limitations recorded:
 | Store, compose and modify prompts | 4 (prompts, versions, snippets, composition), 5.6, R-7.1, R-7.6 |
 | Protect selected prompt content | R-7.3, E18, 5.6 |
 | Execute prompts using their Anthropic API key | 3.6, R-9.1 to R-9.7, R-12.1 |
-| Apply preprocessing and postprocessing pipelines | R-8.1 to R-8.3, R-10.1 to R-10.4, 4 (preprocess tables) |
+| Apply preprocessing and postprocessing pipelines | R-8.1 to R-8.3, R-10.1 to R-10.4, 4 (pipelines, pipeline_steps, pipeline_runs) |
 | Retrieve historical data | R-3.11, R-11.9, 5.3 |
 | Deploy the application independently | 3.1 packaging, 4.1 backup, R-2.5 |
 
-Verification of these items happens in later goals (section 3.9). This step verifies only that the spec covers them.
+Verification of these items happens in later goals (section 3.12). This step verifies only that the spec covers them.
 
 ---
 
