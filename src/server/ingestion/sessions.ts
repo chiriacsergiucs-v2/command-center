@@ -1,0 +1,139 @@
+import { Hono } from 'hono';
+import { z } from 'zod';
+import { tagsSchema } from '../../shared/session-export.js';
+import { audit } from '../audit.js';
+import type { AuthEnv } from '../auth.js';
+import { now, type Db } from '../db.js';
+import { notFound } from '../errors.js';
+import { ftsQuery } from '../search.js';
+import { deleteSession, indexSession, sessionTags, setTags } from './store.js';
+
+const day = z.union([z.iso.date(), z.iso.datetime()]);
+const listQuery = z.object({
+  q: z.string().max(500).optional(),
+  source: z.string().max(100).optional(),
+  project: z.string().max(200).optional(),
+  repo: z.string().max(200).optional(),
+  tag: z.string().max(60).optional(),
+  status: z.enum(['active', 'archived']).optional(),
+  from: day.optional(),
+  to: day.optional(),
+  page: z.coerce.number().int().min(1).max(100_000).default(1),
+  page_size: z.coerce.number().int().min(1).max(100).default(25),
+});
+
+const SELECT = `SELECT s.id, s.external_id, src.slug AS source, s.title, s.status, p.name AS project, r.name AS repo, w.name AS workspace,
+    s.model, s.client_version, s.started_at, s.ended_at, s.current_revision AS revision, s.created_at, s.updated_at,
+    (SELECT COUNT(*) FROM messages m WHERE m.session_id = s.id) AS message_count`;
+const FROM = `FROM sessions s
+  JOIN sources src ON src.id = s.source_id
+  LEFT JOIN projects p ON p.id = s.project_id
+  LEFT JOIN projects r ON r.id = s.repo_id
+  LEFT JOIN projects w ON w.id = s.workspace_id`;
+
+export function sessionRoutes(db: Db) {
+  const app = new Hono<AuthEnv>();
+
+  const find = (id: string) => {
+    const row = db.prepare(`${SELECT} ${FROM} WHERE s.id = ? AND s.deleted_at IS NULL`).get(id) as { id: string } | undefined;
+    if (!row) throw notFound('Session');
+    return row;
+  };
+
+  app.get('/', (c) => {
+    const query = listQuery.parse(c.req.query());
+    const where = ['s.deleted_at IS NULL'];
+    const args: string[] = [];
+    const add = (sql: string, ...values: string[]) => {
+      where.push(sql);
+      args.push(...values);
+    };
+    const match = query.q ? ftsQuery(query.q) : null;
+    if (match) {
+      add(
+        `(s.id IN (SELECT ref_id FROM search_fts WHERE search_fts MATCH ? AND kind = 'session')
+          OR s.id IN (SELECT session_id FROM messages WHERE id IN (SELECT ref_id FROM search_fts WHERE search_fts MATCH ? AND kind = 'message')))`,
+        match,
+        match,
+      );
+    }
+    if (query.source) add('src.slug = ?', query.source);
+    if (query.project) add('p.name = ?', query.project);
+    if (query.repo) add('r.name = ?', query.repo);
+    if (query.tag) add('EXISTS (SELECT 1 FROM session_tags t WHERE t.session_id = s.id AND t.tag = ?)', query.tag);
+    if (query.status) add('s.status = ?', query.status);
+    if (query.from) add('s.started_at >= ?', new Date(query.from).toISOString());
+    // A date-only upper bound includes that whole day.
+    if (query.to) add('s.started_at <= ?', new Date(query.to.length === 10 ? `${query.to}T23:59:59.999Z` : query.to).toISOString());
+
+    const condition = `WHERE ${where.join(' AND ')}`;
+    const total = (db.prepare(`SELECT COUNT(*) AS n ${FROM} ${condition}`).get(...args) as { n: number }).n;
+    const rows = db
+      .prepare(`${SELECT} ${FROM} ${condition} ORDER BY s.started_at DESC, s.id DESC LIMIT ? OFFSET ?`)
+      .all(...args, query.page_size, (query.page - 1) * query.page_size) as { id: string }[];
+    return c.json({
+      sessions: rows.map((row) => ({ ...row, tags: sessionTags(db, row.id) })),
+      total,
+      page: query.page,
+      page_size: query.page_size,
+    });
+  });
+
+  /** Values for the list's filter chips. */
+  app.get('/filters', (c) => {
+    const names = (sql: string) => (db.prepare(sql).all() as { name: string }[]).map((r) => r.name);
+    return c.json({
+      sources: names('SELECT slug AS name FROM sources ORDER BY slug'),
+      projects: names("SELECT name FROM projects WHERE kind = 'project' ORDER BY name"),
+      repos: names("SELECT name FROM projects WHERE kind = 'repo' ORDER BY name"),
+      tags: names('SELECT DISTINCT tag AS name FROM session_tags ORDER BY tag'),
+    });
+  });
+
+  app.get('/:id', (c) => {
+    const session = find(c.req.param('id'));
+    return c.json({
+      session: { ...session, tags: sessionTags(db, session.id) },
+      messages: db
+        .prepare(
+          `SELECT m.id, m.idx AS "index", m.role, m.content, m.created_at, m.model, r.revision,
+             (SELECT COUNT(*) FROM message_versions v WHERE v.message_id = m.id) AS earlier_versions
+           FROM messages m JOIN session_revisions r ON r.id = m.revision_id WHERE m.session_id = ? ORDER BY m.idx`,
+        )
+        .all(session.id),
+      revisions: db
+        .prepare('SELECT revision, mode, message_count, content_hash, ingested_at FROM session_revisions WHERE session_id = ? ORDER BY revision DESC')
+        .all(session.id),
+      rule_runs: db
+        .prepare(
+          `SELECT rr.id, rr.rule_id, ru.name AS rule_name, rr.rule_version, rr.session_revision, rr.run_no, rr.status,
+             rr.error, rr.started_at, rr.finished_at
+           FROM rule_runs rr JOIN rules ru ON ru.id = rr.rule_id WHERE rr.session_id = ? ORDER BY rr.id DESC`,
+        )
+        .all(session.id),
+    });
+  });
+
+  app.put('/:id/tags', async (c) => {
+    const { tags } = z.object({ tags: tagsSchema }).parse(await c.req.json());
+    const { id } = find(c.req.param('id'));
+    db.transaction(() => {
+      setTags(db, id, tags);
+      db.prepare('UPDATE sessions SET updated_at = ? WHERE id = ?').run(now(), id);
+      indexSession(db, id);
+      audit(db, c.get('userId'), 'session.tags_update', 'session', id);
+    })();
+    return c.json({ tags: sessionTags(db, id) });
+  });
+
+  app.delete('/:id', (c) => {
+    const { id } = find(c.req.param('id'));
+    db.transaction(() => {
+      deleteSession(db, id);
+      audit(db, c.get('userId'), 'session.delete', 'session', id);
+    })();
+    return c.json({ ok: true });
+  });
+
+  return app;
+}
