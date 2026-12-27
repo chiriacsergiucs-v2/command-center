@@ -85,7 +85,7 @@ function DeleteAll() {
   if (!open) return <div><button type="button" onClick={() => setOpen(true)}>Delete all data…</button></div>;
   return (
     <form className="confirm stack" aria-label="Delete all data" onSubmit={(e) => void remove(e)}>
-      <p>This deletes your account, sessions, collections, rules, prompts and tokens. The audit log and existing backup files are kept. This cannot be undone.</p>
+      <p>This deletes your account, sessions, collections, rules, prompts and tokens. Backup files are deleted too; only the audit log is kept. This cannot be undone.</p>
       <label>Type DELETE to confirm<input autoFocus value={confirm} autoComplete="off" autoCapitalize="characters" onChange={(e) => setConfirm(e.target.value)} /></label>
       <label>Password<input type="password" value={password} autoComplete="current-password" onChange={(e) => setPassword(e.target.value)} /></label>
       {error && <ErrorNotice message={error} />}

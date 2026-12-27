@@ -19,7 +19,9 @@
     "dev:web": "vite",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.web.json --noEmit",
     "build": "vite build && tsc -p tsconfig.json",
-    "start": "node dist/server/index.js"
+    "start": "node dist/server/index.js",
+    "test": "vitest run",
+    "e2e": "node e2e/smoke.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.25.0",
@@ -44,6 +46,7 @@
     "@vitejs/plugin-react": "^6.4.0",
     "tsx": "^4.23.16",
     "typescript": "^7.1.2",
-    "vite": "^8.4.6"
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
   }
 }

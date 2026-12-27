@@ -1,6 +1,7 @@
 import vm from 'node:vm';
 import type { EvalContext, SessionFilter } from '../../shared/rules.js';
 import type { Db } from '../db.js';
+import { AppError } from '../errors.js';
 
 const MAX_REGEX_INPUT = 100_000;
 const REGEX_TIMEOUT_MS = 50;
@@ -10,7 +11,12 @@ const matchScript = new vm.Script('Array.from(input.matchAll(new RegExp(pattern,
 
 // User patterns can backtrack catastrophically (E6): cap the input and the time.
 function sandboxed(script: vm.Script, pattern: string, flags: string, input: string): unknown {
-  return script.runInNewContext({ pattern, flags, input: input.slice(0, MAX_REGEX_INPUT) }, { timeout: REGEX_TIMEOUT_MS });
+  try {
+    return script.runInNewContext({ pattern, flags, input: input.slice(0, MAX_REGEX_INPUT) }, { timeout: REGEX_TIMEOUT_MS });
+  } catch (e) {
+    if ((e as { code?: string }).code !== 'ERR_SCRIPT_EXECUTION_TIMEOUT') throw e;
+    throw new AppError(422, 'Regular expression took too long; simplify the pattern');
+  }
 }
 export const regexTest = (pattern: string, flags: string, input: string): boolean => sandboxed(testScript, pattern, flags, input) === true;
 export const regexMatches = (pattern: string, input: string): string[] => Array.from(sandboxed(matchScript, pattern, 'giu', input) as string[]);

@@ -119,9 +119,9 @@ export function groupRoutes(db: Db) {
     if (!found) throw notFound('Component group');
     return toGroup(found);
   };
-  const validate = async (json: unknown) => {
+  const validate = async (json: unknown, groupId?: string) => {
     const data = input.parse(json);
-    checkComposition(db, null, data.components);
+    checkComposition(db, null, data.components, groupId ? { id: groupId, components: data.components } : undefined);
     const ids = flatten(data.components).map((c) => c.id);
     if (new Set(ids).size !== ids.length) throw new AppError(422, 'Component ids must be unique');
     return data;
@@ -136,7 +136,7 @@ export function groupRoutes(db: Db) {
     return c.json({ group: get(groupId) }, 201);
   });
   app.put('/:id', async (c) => {
-    const data = await validate(await c.req.json());
+    const data = await validate(await c.req.json(), c.req.param('id'));
     get(c.req.param('id'));
     db.prepare('UPDATE component_groups SET title = ?, components_json = ?, updated_at = ? WHERE id = ?').run(data.title, JSON.stringify(data.components), now(), c.req.param('id'));
     return c.json({ group: get(c.req.param('id')) });

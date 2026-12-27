@@ -13,7 +13,7 @@ export function processingRoutes(db: Db) {
     const rows = db
       .prepare(
         `SELECT id, type, status, payload_json, attempts, max_attempts, run_after, last_error, created_at, updated_at
-         FROM jobs WHERE status IN ('failed','dead') ORDER BY updated_at DESC, id DESC LIMIT 200`,
+         FROM jobs WHERE status IN ('failed','dead') OR (status = 'queued' AND attempts > 0) ORDER BY updated_at DESC, id DESC LIMIT 200`,
       )
       .all() as { id: string; payload_json: string }[];
     const attempts = db.prepare('SELECT attempt, started_at, finished_at, outcome, error FROM job_attempts WHERE job_id = ? ORDER BY attempt');

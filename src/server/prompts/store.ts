@@ -124,7 +124,7 @@ export function library(db: Db): ComposeLibrary {
 }
 
 /** Rejects unknown references, bad conditions and template cycles (E21) before anything is stored. */
-export function checkComposition(db: Db, promptId: string | null, list: Component[]): void {
+export function checkComposition(db: Db, promptId: string | null, list: Component[], editedGroup?: { id: string; components: Component[] }): void {
   const lib = library(db);
   const visit = (items: Component[], stack: string[]) => {
     for (const c of flatten(items)) {
@@ -134,7 +134,8 @@ export function checkComposition(db: Db, promptId: string | null, list: Componen
         if (error) throw new AppError(422, `Invalid condition: ${error}`);
       }
       if (c.kind === 'group' && !c.children?.length && c.refId) {
-        const children = lib.group(c.refId);
+        // A group being edited is checked as it will be saved, not as it is stored.
+        const children = c.refId === editedGroup?.id ? editedGroup.components : lib.group(c.refId);
         if (!children) throw new AppError(422, 'Component group not found');
         if (stack.includes(`group:${c.refId}`)) throw new AppError(422, 'Component groups form a cycle');
         visit(children, [...stack, `group:${c.refId}`]);

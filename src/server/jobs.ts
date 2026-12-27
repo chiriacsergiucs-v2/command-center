@@ -16,6 +16,7 @@ export type JobHandler = (job: Job) => void | Promise<void>;
 
 const LEASE_MS = 120_000;
 const HEARTBEAT_MS = 30_000;
+const GRACE_MS = HEARTBEAT_MS;
 const MAX_DEPTH = 3;
 
 export class PermanentError extends Error {}
@@ -52,7 +53,7 @@ export function enqueue(db: Db, type: JobType, payload: unknown, options: Enqueu
 }
 
 export function recoverStaleJobs(db: Db): number {
-  return db.prepare("UPDATE jobs SET status = 'queued', lease_until = NULL, updated_at = ? WHERE status = 'running' AND (lease_until IS NULL OR lease_until < ?)").run(now(), now()).changes;
+  return db.prepare("UPDATE jobs SET status = 'queued', lease_until = NULL, updated_at = ? WHERE status = 'running' AND (lease_until IS NULL OR lease_until < ?)").run(now(), new Date(Date.now() - GRACE_MS).toISOString()).changes;
 }
 
 export function retryJob(db: Db, id: string): boolean {
@@ -135,6 +136,8 @@ export function createWorker(db: Db, handlers: Partial<Record<JobType, JobHandle
     if (stopped) return;
     let busy = false;
     try {
+      // Every pass, not only at start: a lease left by a crashed process may still be valid at restart.
+      recoverStaleJobs(db);
       busy = await runNext();
     } catch (e) {
       console.error('worker error', e instanceof Error ? e.message : e);
@@ -145,7 +148,6 @@ export function createWorker(db: Db, handlers: Partial<Record<JobType, JobHandle
   return {
     runNext,
     start(): void {
-      recoverStaleJobs(db);
       stopped = false;
       void loop();
     },

@@ -177,6 +177,29 @@ export async function previewRule(db: Db, ai: AiProvider, rule: RuleDefinition, 
   };
 }
 
+/**
+ * Queues again every run that was skipped only because no API key was stored (R-5.12).
+ * Only the latest run of a rule on the current session revision counts, so saving a key twice queues nothing new.
+ */
+export function resumeWaiting(db: Db): number {
+  const waiting = db.prepare(
+    `SELECT r.rule_id AS ruleId, r.session_id AS sessionId, r.session_revision AS revision
+     FROM rule_runs r
+     JOIN rules ON rules.id = r.rule_id AND rules.enabled = 1
+     JOIN sessions s ON s.id = r.session_id AND s.current_revision = r.session_revision AND s.deleted_at IS NULL
+     WHERE r.status = 'skipped' AND instr(r.error, ?) > 0
+       AND NOT EXISTS (SELECT 1 FROM rule_runs n WHERE n.rule_id = r.rule_id AND n.session_id = r.session_id
+         AND n.session_revision = r.session_revision AND (n.rule_version > r.rule_version OR (n.rule_version = r.rule_version AND n.run_no > r.run_no)))`,
+  ).all(WAITING) as { ruleId: string; sessionId: string; revision: number }[];
+  let queued = 0;
+  for (const run of waiting) {
+    const rule = getRule(db, run.ruleId);
+    const runNo = nextRunNo(db, run.ruleId, rule.version, run.sessionId, run.revision);
+    if (queueRun(db, { ...run, version: rule.version, runNo }, needsAi(rule))) queued++;
+  }
+  return queued;
+}
+
 /** Explicit new runs over selected sessions (R-5.11). */
 export function reprocess(db: Db, ai: AiProvider, ruleIds: string[], filter: SessionFilter, dryRun: boolean) {
   const sessions = selectSessions(db, filter);

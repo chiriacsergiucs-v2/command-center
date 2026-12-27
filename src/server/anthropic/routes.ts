@@ -1,3 +1,4 @@
+import { resumeWaiting } from '../rules/engine.js';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { Module } from '../app.js';
@@ -36,6 +37,7 @@ export function anthropicModules(db: Db): Module[] {
     db.transaction(() => {
       saveApiKey(db, key);
       audit(db, c.get('userId'), 'anthropic.key_set');
+      resumeWaiting(db);
     })();
     return c.json(state());
   });
