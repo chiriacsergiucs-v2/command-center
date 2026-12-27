@@ -2,7 +2,7 @@ import { canonicalJson, sessionExportSchema, type ParsedSessionExport } from '..
 import { audit } from '../audit.js';
 import { newId, now, sha256, type Db } from '../db.js';
 import { AppError } from '../errors.js';
-import { enqueue } from '../jobs.js';
+import { enqueue, type Job } from '../jobs.js';
 import { detachSources, indexSession, removeMessageDocs, setTags } from './store.js';
 
 export interface IngestActor {
@@ -13,6 +13,8 @@ export interface IngestActor {
   idempotencyKey?: string;
   /** UI upload: successful events are recorded as 'manual_import'. */
   manual?: boolean;
+  /** Set when automation produced the session, so the recursion guard carries over. */
+  cause?: Job;
 }
 
 export interface IngestResult {
@@ -227,7 +229,7 @@ export function ingestSession(db: Db, payload: unknown, actor: IngestActor): Ing
   const { session_id: sessionId, revision } = result.body;
   // Also run for no-ops: the dedupe key makes it harmless and repairs a crash between commit and enqueue.
   if (sessionId && revision) {
-    enqueue(db, 'process_session', { sessionId, revision }, { dedupeKey: `process:${sessionId}:${revision}` });
+    enqueue(db, 'process_session', { sessionId, revision }, { dedupeKey: `process:${sessionId}:${revision}`, chain: actor.cause });
   }
   return result;
 }

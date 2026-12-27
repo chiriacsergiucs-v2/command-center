@@ -23,15 +23,15 @@ replaces an earlier one, the earlier one is marked.
 | FTS5 for search | built into SQLite | swap the index behind the `search` module |
 | In-process job worker with jobs persisted in the database | no broker needed | horizontal scaling needs an external queue |
 | Collections are the single extraction store; Wishlist Validator is a seeded template | the brief says it is not a separate feature | duplicated code paths |
-| Anthropic key encrypted with AES-256-GCM, master key outside the database (*not built*) | protects the key in a stolen database file | losing the master key means re-entering the key |
-| Default model `claude-opus-5-6`, model list from the API (*not built*) | brief's default; user may change | higher spend per call |
+| Anthropic key encrypted with AES-256-GCM, master key outside the database | protects the key in a stolen database file | losing the master key means re-entering the key |
+| Default model `claude-opus-5-6`, model list from the API | brief's default; user may change | higher spend per call |
 | Structured outputs for extraction, schema failures retried once | fewer parse errors | one extra call on failure |
 | Single owner account in v1 | multi-user was not asked for | schema and permission work later |
 | Regex via RE2 if it installs, else a time-budgeted engine | prevents ReDoS from user patterns | some PCRE syntax unsupported |
 | Tests run against a local fake Anthropic API (*tests not written*) | no key available; deterministic | a live smoke test needs a user key |
 | No mock implementations in the shipped app | brief forbids placeholders in delivered features | none |
 | Spend caps and recursion guards on by default | brief, section 10 | legitimate pipelines may hit caps |
-| Call cost shown in USD from a user-editable price table (*not built*) | prices change | displayed cost differs from the bill |
+| Call cost shown in USD from a user-editable price table | prices change | displayed cost differs from the bill |
 | Limits: 2,000 messages per request, 200 KB per message, 10 MB body | bounded memory | clients must send patches |
 | Pipeline and rule depth limit 3 | stops loops and runaway spend | deeper chains are cut |
 | Product duplicate key is brand plus model; no currency conversion | avoids wrong merges and invented rates | manual merges; no cross-currency comparison |

@@ -24,14 +24,15 @@ const nextRunNo = (db: Db, ruleId: string, version: number, sessionId: string, r
     .get(ruleId, version, sessionId, revision) as { n: number }).n;
 
 /** Reserves the rule_runs row (unique per R-10.4) and queues its job; false if that run already exists. */
-function queueRun(db: Db, p: RunPayload, needsAi: boolean, parent?: Job): boolean {
+function queueRun(db: Db, p: RunPayload, needsAi: boolean, parent?: Job, chain?: Job): boolean {
   return db.transaction(() => {
     const inserted = db.prepare(
       `INSERT OR IGNORE INTO rule_runs (id, rule_id, rule_version, session_id, session_revision, depth, status, run_no) VALUES (?,?,?,?,?,?,'queued',?)`,
-    ).run(newId(), p.ruleId, p.version, p.sessionId, p.revision, parent ? parent.depth + 1 : 0, p.runNo).changes;
+    ).run(newId(), p.ruleId, p.version, p.sessionId, p.revision, parent ? parent.depth + 1 : (chain?.depth ?? 0), p.runNo).changes;
     if (!inserted) return false;
     enqueue(db, 'run_rule', p, {
       parent,
+      chain,
       lineageKey: lineageKey(p.ruleId, p.sessionId, p.revision),
       dedupeKey: `run_rule:${lineageKey(p.ruleId, p.sessionId, p.revision)}:${p.version}:${p.runNo}`,
       maxAttempts: needsAi ? 5 : 3,
@@ -127,7 +128,7 @@ async function runRule(db: Db, ai: AiProvider, job: Job): Promise<void> {
     const { trace, waiting } = await match(db, ai, rule.condition, session);
     if (waiting) return finish(db, row.id, 'skipped', { matched: null, trace }, waiting);
     if (trace.result !== true) return finish(db, row.id, 'succeeded', { matched: false, trace }, null);
-    const env = { db, ai, session, ruleId: p.ruleId, runId: row.id };
+    const env = { db, ai, session, ruleId: p.ruleId, runId: row.id, actor: `rule_run:${row.id}` };
     const planned: { kind: string; apply?: Apply; skipped?: string }[] = [];
     for (const action of rule.actions) {
       // One action waiting for a model must not block the deterministic ones.
@@ -146,13 +147,15 @@ async function runRule(db: Db, ai: AiProvider, job: Job): Promise<void> {
       const actions = planned.map(({ kind, apply, skipped }) =>
         apply ? { kind, ...(apply(applyEnv) as object) } : { kind, skipped });
       const reasons = [...new Set(planned.flatMap((a) => (a.skipped ? [a.skipped] : [])))];
-      finish(db, row.id, reasons.length ? 'skipped' : 'succeeded', { matched: true, trace, actions }, reasons.join('; ') || null);
+      const refused = actions.some((a) => 'refused' in a);
+      if (refused) reasons.push('recursion guard: loop or depth limit reached');
+      finish(db, row.id, refused ? 'failed' : reasons.length ? 'skipped' : 'succeeded', { matched: true, trace, actions }, reasons.join('; ') || null);
     })();
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     finish(db, row.id, 'failed', null, message.slice(0, 2000));
     // Bad definitions and invalid data will not fix themselves on retry.
-    if (e instanceof AppError || e instanceof z.ZodError) throw new PermanentError(message);
+    if ((e instanceof AppError && e.status !== 502) || e instanceof z.ZodError) throw new PermanentError(message);
     throw e;
   }
 }
@@ -193,7 +196,7 @@ export function createHandlers(db: Db, ai: AiProvider): Partial<Record<JobType, 
       if (!session || session.revision !== revision) return;
       for (const { id } of db.prepare('SELECT id FROM rules WHERE enabled = 1 ORDER BY created_at, id').all() as { id: string }[]) {
         const rule = getRule(db, id);
-        if (inScope(rule, session)) queueRun(db, { ruleId: id, version: rule.version, sessionId, revision, runNo: 0 }, needsAi(rule));
+        if (inScope(rule, session)) queueRun(db, { ruleId: id, version: rule.version, sessionId, revision, runNo: 0 }, needsAi(rule), undefined, job);
       }
     },
     run_rule: (job) => runRule(db, ai, job),

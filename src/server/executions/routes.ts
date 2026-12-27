@@ -1,0 +1,98 @@
+import { Hono, type Context } from 'hono';
+import { streamSSE } from 'hono/streaming';
+import { z } from 'zod';
+import type { AiProvider } from '../ai.js';
+import type { Module } from '../app.js';
+import { audit } from '../audit.js';
+import type { AuthEnv } from '../auth.js';
+import type { Db } from '../db.js';
+import { AppError } from '../errors.js';
+import { deleteSession } from '../ingestion/store.js';
+import { rateLimiter } from '../rate-limit.js';
+import * as s from '../prompts/schemas.js';
+import {
+  cancelExecution, continueExecution, createExecution, executionInput, executionMessages, executionRow, recoverExecutions, runTurn, toExecution,
+  type ExecutionRow,
+} from './service.js';
+
+const RUNS_PER_MINUTE = 30;
+
+export function executionModules(db: Db, ai: AiProvider): Module[] {
+  recoverExecutions(db);
+  const app = new Hono<AuthEnv>();
+  const limit = rateLimiter(RUNS_PER_MINUTE, 60_000);
+
+  /** Server-sent events: start, delta, thinking, then done. A closed connection cancels the call. */
+  const stream = (c: Context<AuthEnv>, id: string) =>
+    streamSSE(c, async (out) => {
+      let queue = Promise.resolve();
+      const send = (event: string, data: unknown) => {
+        queue = queue.then(() => out.writeSSE({ event, data: JSON.stringify(data) })).catch(() => {});
+      };
+      out.onAbort(() => void cancelExecution(id));
+      send('start', { id });
+      const { error } = await runTurn(db, id, {
+        onText: (text) => send('delta', { text }),
+        onThinking: (text) => send('thinking', { text }),
+      });
+      if (error) send('error', { message: error });
+      send('done', { execution: toExecution(executionRow(db, id)) });
+      await queue;
+    });
+
+  app.get('/', (c) => {
+    const query = z.object({
+      status: z.enum(['running', 'succeeded', 'failed', 'cancelled', 'refused']).optional(), promptId: s.id.optional(),
+      limit: z.coerce.number().int().min(1).max(200).default(50), offset: z.coerce.number().int().min(0).default(0),
+    }).parse(c.req.query());
+    const rows = db.prepare(
+      `SELECT e.*, p.title AS prompt_title FROM executions e LEFT JOIN prompts p ON p.id = e.prompt_id
+       WHERE (@status IS NULL OR e.status = @status) AND (@promptId IS NULL OR e.prompt_id = @promptId)
+       ORDER BY e.started_at DESC, e.id DESC LIMIT @limit OFFSET @offset`,
+    ).all({ ...query, status: query.status ?? null, promptId: query.promptId ?? null }) as (ExecutionRow & { prompt_title: string | null })[];
+    return c.json({ executions: rows.map((r) => ({ ...toExecution(r), promptTitle: r.prompt_title })) });
+  });
+
+  app.post('/', async (c) => {
+    const input = executionInput.parse(await c.req.json());
+    limit(c.get('userId'));
+    const id = await createExecution(db, ai, input);
+    return stream(c, id);
+  });
+
+  app.get('/:id', (c) => {
+    const row = executionRow(db, c.req.param('id'));
+    return c.json({
+      execution: toExecution(row),
+      messages: executionMessages(db, row.id),
+      transformLog: JSON.parse(row.transform_log_json) as unknown,
+      children: db.prepare('SELECT id, status, started_at AS startedAt FROM executions WHERE parent_execution_id = ? ORDER BY started_at').all(row.id),
+    });
+  });
+
+  app.post('/:id/messages', async (c) => {
+    const { content } = z.object({ content: s.body.refine((v) => v.trim().length > 0, 'Write a message') }).parse(await c.req.json());
+    const row = executionRow(db, c.req.param('id'));
+    limit(c.get('userId'));
+    continueExecution(db, row.id, content);
+    return stream(c, row.id);
+  });
+
+  app.post('/:id/cancel', (c) => {
+    const row = executionRow(db, c.req.param('id'));
+    return c.json({ cancelled: cancelExecution(row.id) });
+  });
+
+  app.delete('/:id', (c) => {
+    const row = executionRow(db, c.req.param('id'));
+    if (row.status === 'running') throw new AppError(409, 'Stop the execution first');
+    db.transaction(() => {
+      if (row.session_id) deleteSession(db, row.session_id);
+      db.prepare('DELETE FROM executions WHERE id = ?').run(row.id);
+      audit(db, c.get('userId'), 'execution.delete', 'execution', row.id);
+    })();
+    return c.json({ ok: true });
+  });
+
+  return [{ path: 'executions', routes: app }];
+}

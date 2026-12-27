@@ -13,7 +13,7 @@ used by the web app. Request schemas live in `src/shared/*.ts` and next to each 
 - Auth is the `cc_session` cookie (HttpOnly, SameSite=Lax, 14 days). Except `/healthz`,
   `/api/auth/state`, `/setup` and `/login`, every endpoint below requires it.
 - Signed-in non-GET requests must send `x-csrf-token` (returned by setup, login and `state`).
-- Errors: `{ "error": string, "details"?: ... }` with 400, 401, 403, 404, 409, 413, 422, 429 or 500.
+- Errors: `{ "error": string, "details"?: ... }` with 400, 401, 403, 404, 409, 413, 422, 429, 500 or 502 (Anthropic API unreachable or failing).
 
 ```sh
 curl -c jar -H 'content-type: application/json' \
@@ -66,7 +66,7 @@ curl -b jar -H 'x-csrf-token: <csrfToken>' -H 'content-type: application/json' \
 | `POST /api/rules/:id/preview` | `{sessionId}` |
 | `POST /api/rules/:id/reprocess` | `{filter?, dryRun?}`; filter: `sessionIds, source, project, repo, tag, status, from, to` |
 
-`aiAvailable` is currently always `false`.
+`aiAvailable` is `true` once an API key is saved.
 
 ## Collections and items
 
@@ -107,14 +107,14 @@ curl -b jar -H 'x-csrf-token: <csrfToken>' -H 'content-type: application/json' \
 | `POST /api/prompts/:id/rollback` | `{version, unlock?}` |
 | `POST /api/prompts/:id/duplicate` | `{title?, isTemplate?}` |
 | `POST /api/prompts/:id/assemble` | `{version?, variables?}`; 422 if assembly is blocked |
-| `GET /api/prompts/:id/executions` | empty until execution is built |
+| `GET /api/prompts/:id/executions` | last 100 runs of the prompt |
 | `POST /api/prompts/compose` | `{components, variables?, declared?}`; preview only |
 | `GET /api/prompts/export?ids=a,b` · `POST /api/prompts/import` | prompts with their snippets |
 
 Editor actions, `POST /api/prompts/:id/edit/<action>`; all take `{version, start, end}` plus:
 `lock` (`reason?`), `unlock`, `optional` (`name?`), `variable` (`name`), `extract-snippet`
 (`title, kind`), `replace` (`text` or `instruction`), `improve` and `rewrite` (`instruction?`).
-`improve`, `rewrite` and `replace` with `instruction` answer 409 until there is API key support.
+`improve`, `rewrite` and `replace` with `instruction` answer 409 without a saved API key.
 
 | Endpoint | Notes |
 |---|---|
@@ -123,7 +123,58 @@ Editor actions, `POST /api/prompts/:id/edit/<action>`; all take `{version, start
 | `GET /api/snippets/:id/versions` · `POST /api/snippets/:id/rollback` | `{version}` |
 | `GET` · `POST /api/component-groups`, `GET` · `PUT` · `DELETE .../:id` | `{title, components}` |
 | `GET` · `POST /api/preprocessing/pipelines`, `GET` · `PUT` · `DELETE .../:id` | `{name, enabled?, isDefault?, steps}`; the default cannot be deleted |
-| `POST /api/preprocessing/run` | `text` or `promptId`; also `version?, variables?, pipelineId?, projectRules?`; AI steps are skipped |
+| `POST /api/preprocessing/run` | `text` or `promptId`; also `version?, variables?, pipelineId?, projectRules?`; AI steps are skipped without an API key |
+
+## Anthropic settings
+
+| Endpoint | Notes |
+|---|---|
+| `GET /api/anthropic` | `{configured, maskedKey, keyError, defaultModel, monthlyLimitUsd, tokenCap, spentThisMonthUsd, prices}`; the key is never returned |
+| `PUT` · `DELETE /api/anthropic/key` | `{key}` |
+| `PUT /api/anthropic/settings` | `{defaultModel?, monthlyLimitUsd?, tokenCap?}`; `null` switches a limit off; unknown model is 422 |
+| `PUT /api/anthropic/prices` | `{model, inputUsd, outputUsd, cacheReadUsd?, cacheWriteUsd?}` per million tokens; a new version from now |
+| `GET /api/anthropic/models?refresh=1` | `{models, source: api or price_table, fetchedAt, error}`; cached 24 h |
+| `POST /api/anthropic/test` | one small call: `{ok, model, costUsdMicros, error}`; 10 per minute |
+
+Defaults: model `claude-opus-5-6`, 20 USD per calendar month (UTC), 200000 tokens per execution
+(estimated input plus `max_tokens`; `max_tokens` is lowered to fit). Before every call the app
+estimates the input at 4 characters per token; a blocked call answers 409 (no key) or 429.
+
+## Executions
+
+`POST /api/executions` and `POST .../messages` answer with `text/event-stream`: `start {id}`,
+`delta {text}`, `thinking {text}`, `error {message}`, `done {execution}`. Errors found before the
+call are ordinary JSON errors. Closing the connection cancels the call. 30 runs or replies per
+minute per user.
+
+| Endpoint | Notes |
+|---|---|
+| `POST /api/executions` | `{promptId?, version?, text?, variables?, pipelineId?, system?, model?, maxTokens?, effort?, thinking?, temperature?, parentExecutionId?}`; `promptId` or `text`; `text` replaces the prompt's text; omitted `pipelineId` is the default preprocessing pipeline, `null` none |
+| `GET /api/executions?status=&promptId=&limit=&offset=` | history |
+| `GET /api/executions/:id` | `{execution, messages, transformLog, children}` |
+| `POST /api/executions/:id/messages` | `{content}`; another turn; 409 while running |
+| `POST /api/executions/:id/cancel` | `{cancelled}`; partial output is kept |
+| `DELETE /api/executions/:id` | deletes the execution and its session |
+
+Each finished turn is ingested as a session of source `command-center` (revision = turn number).
+
+## Postprocessing
+
+| Endpoint | Notes |
+|---|---|
+| `GET` · `POST /api/postprocessing/pipelines`, `GET` · `PUT` · `DELETE .../:id` | `{name, trigger: ingest\|execution_completed\|manual, enabled?, steps: [{kind, config}]}` |
+| `POST /api/postprocessing/pipelines/:id/run` | `{sessionId}`; a new manual run, 202 |
+| `GET /api/postprocessing/pipelines/:id/runs` | last 100 |
+
+Step kinds: `evaluate {criteria}`, `extract {target: entities|decisions|questions, mode, entityKinds?, pattern?}`,
+`update_collections {collection, mode, title?, values?}`, `structured_output {instructions, fields}`,
+`follow_ups {mode}`, `detect_incomplete {mode, requirements?}`, `summarise {mode, instructions?}`,
+`compare_outputs {instructions?}`, `trigger_prompt {promptId, when: always|incomplete}`,
+`create_record {text?}`. `mode` is `deterministic` or `ai`.
+
+A prompt run by a rule or a pipeline cannot run again in the same chain of automated runs, and a
+chain stops at depth 3; refused runs are recorded as failed. Such prompts may use the variables
+`{{conversation}}`, `{{last_response}}`, `{{session_title}}` (delimited as data) and `{{session_ref}}`.
 
 ## Data
 

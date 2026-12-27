@@ -4,10 +4,12 @@ Self-hosted AI session intelligence and prompt studio: ingest AI coding sessions
 rules over them, collect items, and manage versioned prompts. One Node process serves the API, the
 web app and the job worker; data lives in one SQLite database.
 
-**There is no Anthropic API key support yet.** It is the last step of the build. Nothing calls a
-model: AI rule actions and semantic conditions are recorded as skipped ("waiting for API key"), AI
-edit actions answer `409 API key required`, AI preprocessing steps are skipped, and prompts cannot be
-executed. Deterministic features work. Automated tests are also not written yet.
+AI features (running prompts, AI rule actions and semantic conditions, AI pipeline steps, editor
+actions, answers to questions) need an Anthropic API key, entered under Settings, Anthropic. Without
+one, deterministic features work and AI work is skipped or refused, never faked. A monthly spend
+limit (default 20 USD) and a per-execution token cap (default 200000) are checked before every call.
+Automated tests are not written yet, and the Anthropic integration has not been run against the live
+API.
 
 ## Run locally
 
@@ -71,7 +73,7 @@ by a newer version, and keeps the previous database as `app.db.before-restore-<t
 
 ## Environment variables
 
-From `src/server/config.ts`:
+From `src/server/config.ts` and `src/server/anthropic`:
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -80,6 +82,14 @@ From `src/server/config.ts`:
 | `SECURE_COOKIES` | off | `1` marks the session cookie `Secure` |
 | `MIGRATIONS_DIR` | `migrations` | SQL migration files |
 | `WEB_DIR` | `dist/web` | built web app |
+| `APP_MASTER_KEY_FILE` | | file holding the master key that encrypts the stored API key |
+| `APP_MASTER_KEY` | | the master key itself, if no file is given (16+ characters) |
+| `ANTHROPIC_BASE_URL` | Anthropic API | another API address, for example a local fake |
+
+Without `APP_MASTER_KEY_FILE` or `APP_MASTER_KEY`, a random key is generated once into
+`DATA_DIR/master.key` (mode 0600). That protects a copied database or backup, not a copy of the whole
+data directory; for that, keep the master key elsewhere. If the master key is lost or changed, enter
+the API key again (this is also how to rotate it). `ANTHROPIC_API_KEY` is not read.
 
 ## Push sessions
 

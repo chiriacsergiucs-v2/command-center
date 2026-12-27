@@ -1,6 +1,7 @@
 import type { ComponentType } from 'react';
 import { collectionPages } from './pages/collections';
 import { dashboardPages } from './pages/dashboard';
+import { executionPages } from './pages/execution';
 import { insightPages } from './pages/insights';
 import { promptPages } from './pages/prompts';
 import { rulePages } from './pages/rules';
@@ -20,6 +21,7 @@ export const pages: Page[] = [
   ...collectionPages,
   ...rulePages,
   ...insightPages,
+  ...executionPages,
   ...promptPages,
   ...settingsPages,
 ];

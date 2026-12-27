@@ -25,14 +25,16 @@ interface EnqueueOptions {
   maxAttempts?: number;
   delayMs?: number;
   parent?: Job;
+  /** The job that caused this one without adding a step: same depth and lineage (R-10.2). */
+  chain?: Job;
   lineageKey?: string;
 }
 
 /** Returns the new job id, or null when a guard (duplicate, loop, depth) refused it. */
 export function enqueue(db: Db, type: JobType, payload: unknown, options: EnqueueOptions = {}): string | null {
-  const { dedupeKey, maxAttempts = 3, delayMs = 0, parent, lineageKey } = options;
-  const depth = parent ? parent.depth + 1 : 0;
-  const lineage = parent ? [...parent.lineage] : [];
+  const { dedupeKey, maxAttempts = 3, delayMs = 0, parent, chain, lineageKey } = options;
+  const depth = parent ? parent.depth + 1 : (chain?.depth ?? 0);
+  const lineage = [...((parent ?? chain)?.lineage ?? [])];
   if (lineageKey) {
     if (lineage.includes(lineageKey)) return null;
     lineage.push(lineageKey);
@@ -45,7 +47,7 @@ export function enqueue(db: Db, type: JobType, payload: unknown, options: Enqueu
       `INSERT OR IGNORE INTO jobs (id, type, status, payload_json, max_attempts, run_after, parent_job_id, depth, lineage_json, dedupe_key, created_at, updated_at)
        VALUES (?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
-    .run(id, type, JSON.stringify(payload), maxAttempts, new Date(Date.now() + delayMs).toISOString(), parent?.id ?? null, depth, JSON.stringify(lineage), dedupeKey ?? null, at, at);
+    .run(id, type, JSON.stringify(payload), maxAttempts, new Date(Date.now() + delayMs).toISOString(), (parent ?? chain)?.id ?? null, depth, JSON.stringify(lineage), dedupeKey ?? null, at, at);
   return result.changes === 1 ? id : null;
 }
 

@@ -1,4 +1,5 @@
 import type { Db } from '../db.js';
+import { monthlyLimitUsd } from '../anthropic/store.js';
 
 export const widgetKinds = [
   'collection_summary', 'new_items', 'recent_activity', 'recent_sessions', 'failures',
@@ -69,7 +70,7 @@ function auditHref(db: Db, type: string | null, id: string | null): string {
     case 'prompt': return one('SELECT id FROM prompts WHERE id = ?') ? `/prompts/${id}` : '/prompts';
     case 'rule': return one('SELECT id FROM rules WHERE id = ?') ? `/rules/${id}` : '/rules';
     case 'snippet': return '/snippets';
-    case 'pipeline': return '/preprocessing';
+    case 'pipeline': return one("SELECT id FROM pipelines WHERE id = ? AND stage = 'post'") ? '/postprocessing' : '/preprocessing';
     case 'entity': return '/insights?tab=entities';
     case 'decision': return '/insights?tab=decisions';
     case 'knowledge_record': return '/insights?tab=unresolved';
@@ -165,10 +166,10 @@ export function widgetData(
          WHERE (@status IS NULL OR e.status = @status) ORDER BY e.started_at DESC LIMIT @rows`,
       ).all({ status: config.status ?? null, rows }) as { id: string; model: string; status: string; at: string; sessionId: string | null; promptId: string | null; title: string | null }[];
       return {
-        fullHref: '/prompts', empty: 'No executions yet. Running prompts needs an API key.',
+        fullHref: '/execution', empty: 'No executions yet. Running prompts needs an API key.',
         entries: list.map((e) => ({
           id: e.id, title: e.title ?? 'Ad hoc execution', detail: `${e.status} · ${e.model}`, at: e.at,
-          href: e.sessionId ? `/sessions/${e.sessionId}` : e.promptId ? `/prompts/${e.promptId}` : '/prompts',
+          href: `/execution/${e.id}`,
         })),
       };
     }
@@ -177,7 +178,7 @@ export function widgetData(
       const sum = db.prepare(
         'SELECT COALESCE(SUM(cost_usd_micros),0) AS cost, COALESCE(SUM(input_tokens),0) AS input, COALESCE(SUM(output_tokens),0) AS output FROM api_usage WHERE at >= ?',
       ).get(month) as { cost: number; input: number; output: number };
-      const cap = Number((db.prepare("SELECT value_plain AS v FROM settings WHERE key = 'monthly_spend_limit_usd'").get() as { v: string | null } | undefined)?.v ?? NaN);
+      const cap = monthlyLimitUsd(db);
       const list = db.prepare(
         `SELECT u.id, u.purpose, u.model, u.at, u.cost_usd_micros AS cost, s.id AS sessionId, e.prompt_id AS promptId
          FROM api_usage u LEFT JOIN executions e ON e.id = u.execution_id LEFT JOIN sessions s ON s.id = e.session_id AND s.deleted_at IS NULL
@@ -185,7 +186,7 @@ export function widgetData(
       ).all(rows) as { id: string; purpose: string; model: string; at: string; cost: number; sessionId: string | null; promptId: string | null }[];
       return {
         fullHref: '/settings', empty: 'No model calls recorded.',
-        meter: { spentUsd: sum.cost / 1e6, capUsd: Number.isFinite(cap) ? cap : null, inputTokens: sum.input, outputTokens: sum.output },
+        meter: { spentUsd: sum.cost / 1e6, capUsd: cap, inputTokens: sum.input, outputTokens: sum.output },
         entries: list.map((u) => ({
           id: u.id, title: `${u.purpose.replace(/_/g, ' ')} · ${u.model}`, detail: `$${(u.cost / 1e6).toFixed(4)}`, at: u.at,
           href: u.sessionId ? `/sessions/${u.sessionId}` : u.promptId ? `/prompts/${u.promptId}` : '/settings',
