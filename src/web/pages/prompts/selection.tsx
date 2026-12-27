@@ -1,8 +1,8 @@
 import { useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { SNIPPET_KINDS, type DiffPart, type ProtectedSpan } from '../../../shared/prompts.js';
 import { api } from '../../api';
-import { Confirm, ErrorNote, label, useAction } from './common';
-import type { Version } from './types';
+import { Confirm, ErrorNote, label, useAction, useLoad } from './common';
+import type { Snippet, Version } from './types';
 
 interface Proposal { baseVersion: number; start: number; end: number; body: string; diff: DiffPart[] }
 interface Hunk { removed: string; added: string }
@@ -98,6 +98,19 @@ export function TextEditor({ promptId, version, onSaved }: { promptId: string; v
   const [unlocking, setUnlocking] = useState<{ start: number; end: number } | null>(null);
   const area = useRef<HTMLTextAreaElement>(null);
   const action = useAction();
+  const snippets = useLoad<{ snippets: Snippet[] }>('/snippets');
+
+  /** Puts a snippet reference where the cursor is, replacing any selection. */
+  const insertSnippet = (id: string) => {
+    const field = area.current;
+    if (!field) return;
+    field.focus();
+    field.setRangeText(`{{snippet:${id}}}`, field.selectionStart, field.selectionEnd, 'end');
+    setDraft(field.value);
+    setSelection({ start: field.selectionStart, end: field.selectionEnd });
+    setMode(null);
+    setUnlocking(null);
+  };
 
   const composed = version.components.length > 0;
   const dirty = draft !== shownBody;
@@ -146,6 +159,16 @@ export function TextEditor({ promptId, version, onSaved }: { promptId: string; v
   return (
     <div>
       {composed && <p className="ps-notice">This prompt is composed: change its text in the Composer tab. You can still lock and unlock text here.</p>}
+      {!composed && (snippets.data?.snippets.length ?? 0) > 0 && (
+        <div className="toolbar">
+          <label>Insert snippet at cursor
+            <select value="" onChange={(e) => { if (e.target.value) insertSnippet(e.target.value); }}>
+              <option value="">Choose…</option>
+              {snippets.data!.snippets.map((s) => <option key={s.id} value={s.id}>{s.title}</option>)}
+            </select>
+          </label>
+        </div>
+      )}
       <div className="ps-editor">
         <div className="ps-backdrop" aria-hidden="true"><Highlighted text={draft} spans={marks} /></div>
         <textarea

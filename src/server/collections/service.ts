@@ -331,16 +331,78 @@ export function upsertItem(
   return updateFromFinding(db, collection, existing, data, actor);
 }
 
-export function updateFromFinding(db: Db, collection: Collection, itemId: string, data: Data, actor: string, status?: string) {
-  const before = JSON.parse(itemRow(db, itemId, collection.id).data_json) as Data;
-  const merged = combine(collection, before, clean(validateData(db, collection, data, false)), true);
-  const changed = Object.keys(merged).filter((k) => JSON.stringify(before[k]) !== JSON.stringify(merged[k]));
-  if (changed.length || status) {
-    const patch = Object.fromEntries(changed.map((k) => [k, merged[k]]));
-    updateItem(db, collection, itemId, { data: patch, status, ...(changed.length ? { reviewed: false } : {}) }, actor);
+/**
+ * What the owner set by hand on this item or on items merged into it, taken from the revision
+ * history, plus every list entry the item has ever held.
+ */
+function handEdits(db: Db, itemId: string): { fields: Set<string>; status: boolean; listed: Map<string, Set<string>> } {
+  const rows = db.prepare(
+    `WITH RECURSIVE m(id) AS (SELECT ? UNION SELECT i.id FROM items i JOIN m ON i.merged_into_id = m.id)
+     SELECT r.item_id AS itemId, r.actor, r.data_json FROM item_revisions r JOIN m ON m.id = r.item_id ORDER BY r.item_id, r.version`,
+  ).all(itemId) as { itemId: string; actor: string; data_json: string }[];
+  const out = { fields: new Set<string>(), status: false, listed: new Map<string, Set<string>>() };
+  const previous = new Map<string, { data: Data; status?: string | null }>();
+  for (const row of rows) {
+    const snapshot = JSON.parse(row.data_json) as { data: Data; status?: string | null; mergedFrom?: string };
+    const before = previous.get(row.itemId);
+    // A merge combines values that already have their own history.
+    if (row.actor.startsWith('user:') && !snapshot.mergedFrom) {
+      for (const key of new Set([...Object.keys(before?.data ?? {}), ...Object.keys(snapshot.data)])) {
+        if (JSON.stringify(before?.data[key]) !== JSON.stringify(snapshot.data[key])) out.fields.add(key);
+      }
+      if (before && snapshot.status !== undefined && before.status !== snapshot.status) out.status = true;
+    }
+    for (const [key, value] of Object.entries(snapshot.data)) {
+      if (!Array.isArray(value)) continue;
+      const seen = out.listed.get(key) ?? new Set<string>();
+      for (const entry of value) seen.add(JSON.stringify(entry));
+      out.listed.set(key, seen);
+    }
+    previous.set(row.itemId, { data: snapshot.data, status: snapshot.status ?? before?.status });
   }
-  // `changed` lists only values that replaced an earlier one: those are contradictions.
-  return { id: itemId, created: false, changed: changed.filter((k) => !isEmpty(before[k]) && !Array.isArray(before[k])) };
+  return out;
+}
+
+/** Records a finding that lost against a hand edit, once, so it stays visible in the item history. */
+function keepFinding(db: Db, collection: Collection, itemId: string, finding: Data, actor: string): void {
+  const summary = `kept manual value; new finding ${JSON.stringify(finding)}`.slice(0, 2000);
+  if (db.prepare('SELECT 1 FROM item_revisions WHERE item_id = ? AND change_summary = ?').get(itemId, summary)) return;
+  const row = itemRow(db, itemId, collection.id);
+  const version = row.version + 1;
+  db.prepare('UPDATE items SET reviewed = 0, version = ?, updated_at = ? WHERE id = ?').run(version, now(), itemId);
+  const status = collection.statuses.find((s) => s.id === row.status_id)?.key ?? null;
+  addRevision(db, itemId, version, { title: row.title, status, data: JSON.parse(row.data_json) as Data, finding }, actor, summary);
+}
+
+/** Automated update: hand edits win over findings (R-5.6); new list entries still accumulate. */
+export function updateFromFinding(db: Db, collection: Collection, itemId: string, data: Data, actor: string, status?: string) {
+  return db.transaction(() => {
+    const before = JSON.parse(itemRow(db, itemId, collection.id).data_json) as Data;
+    const incoming = clean(validateData(db, collection, data, false));
+    const hand = handEdits(db, itemId);
+    const withheld: Data = {};
+    for (const field of collection.fields) {
+      const next = incoming[field.key];
+      if (isEmpty(next) || !hand.fields.has(field.key)) continue;
+      if (field.type === 'list' || field.type === 'multi_select') {
+        // Entries the owner removed or corrected do not come back.
+        incoming[field.key] = (next as unknown[]).filter((v) => !hand.listed.get(field.key)?.has(JSON.stringify(v)));
+      } else if (JSON.stringify(before[field.key]) !== JSON.stringify(next)) {
+        withheld[field.key] = next;
+        delete incoming[field.key];
+      }
+    }
+    const merged = combine(collection, before, incoming, true);
+    const changed = Object.keys(merged).filter((k) => JSON.stringify(before[k]) !== JSON.stringify(merged[k]));
+    const nextStatus = hand.status ? undefined : status;
+    if (changed.length || nextStatus) {
+      const patch = Object.fromEntries(changed.map((k) => [k, merged[k]]));
+      updateItem(db, collection, itemId, { data: patch, status: nextStatus, ...(changed.length ? { reviewed: false } : {}) }, actor);
+    }
+    if (Object.keys(withheld).length) keepFinding(db, collection, itemId, withheld, actor);
+    // `changed` lists only values that disagree with an earlier one: those are contradictions.
+    return { id: itemId, created: false, changed: [...changed.filter((k) => !isEmpty(before[k]) && !Array.isArray(before[k])), ...Object.keys(withheld)] };
+  })();
 }
 
 export function addSource(

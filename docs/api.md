@@ -39,11 +39,13 @@ curl -b jar -H 'x-csrf-token: <csrfToken>' -H 'content-type: application/json' \
 
 | Endpoint | Notes |
 |---|---|
-| `GET /api/sessions` | query: `q, source, project, repo, tag, status, from, to, page, page_size` (max 100) |
-| `GET /api/sessions/filters` | `{sources, projects, repos, tags}` |
+| `GET /api/sessions` | query: `q, source, project, repo, workspace, tag, status, from, to, page, page_size` (max 100) |
+| `GET /api/sessions/filters` | `{sources, projects, repos, workspaces, tags}` |
 | `GET /api/sessions/:id` | `{session, messages, revisions, items, rule_runs}` |
-| `PUT /api/sessions/:id/tags` | `{tags}` |
-| `DELETE /api/sessions/:id` | deletes the session; linked items stay without excerpts |
+| `PUT /api/sessions/:id/tags` | `{tags}`; tags added here survive new revisions from the source |
+| `GET /api/sessions/:id/messages/:messageId/versions` | `{versions: [{revision, content}]}`, older texts of a message |
+| `GET /api/sessions/ingest-events` | the latest 100 rejected or conflicting pushes |
+| `DELETE /api/sessions/:id` | deletes the session, executions run on it and their sessions, and quotes of it in other executions; linked items stay without excerpts |
 | `POST /api/sessions/bulk-tags` | `{ids (1-100), tags}`; adds tags |
 | `POST /api/sessions/bulk-delete` | `{ids (1-100)}` |
 | `GET /api/tokens` | never returns token values |
@@ -62,6 +64,7 @@ curl -b jar -H 'x-csrf-token: <csrfToken>' -H 'content-type: application/json' \
 | `GET /api/rules/:id` · `PUT` · `DELETE` | `PUT` takes a full rule and optional `version` |
 | `PATCH /api/rules/:id/enabled` | `{enabled}` |
 | `GET /api/rules/:id/versions` · `/runs` | runs: last 200 |
+| `GET /api/notifications?unread=true&limit=` · `POST /api/notifications/:id/read` | list and mark read |
 | `POST /api/rules/preview` | `{rule, sessionId}`; dry evaluation of an unsaved rule |
 | `POST /api/rules/:id/preview` | `{sessionId}` |
 | `POST /api/rules/:id/reprocess` | `{filter?, dryRun?}`; filter: `sessionIds, source, project, repo, tag, status, from, to` |
@@ -182,6 +185,6 @@ chain stops at depth 3; refused runs are recorded as failed. Such prompts may us
 |---|---|
 | `GET /api/data/export` | JSON of all data except password, token and session secrets and settings |
 | `GET` · `POST /api/data/backups` | list, create |
-| `GET /api/data/backups/:name` | download (a full database, including password hash) |
+| `POST /api/data/backups/:name` | `{password}`; download (a full database, including password hash) |
 | `POST /api/data/delete-all` | `{confirm:"DELETE", password}`; deletes everything, including the account; the audit log and backup files remain |
 | `GET /api/data/audit?action=&offset=` | 100 per page; `action` is a prefix |

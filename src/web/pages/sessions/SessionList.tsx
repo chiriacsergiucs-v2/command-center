@@ -29,7 +29,7 @@ interface ListResponse {
   page: number;
   page_size: number;
 }
-type Filters = Record<'sources' | 'projects' | 'repos' | 'tags', string[]>;
+type Filters = Record<'sources' | 'projects' | 'repos' | 'workspaces' | 'tags', string[]>;
 
 const PAGE_SIZE = 25;
 
@@ -159,6 +159,7 @@ export function SessionList() {
         {select('source', 'Source', filters.data?.sources ?? [])}
         {select('project', 'Project', filters.data?.projects ?? [])}
         {select('repo', 'Repository', filters.data?.repos ?? [])}
+        {select('workspace', 'Workspace', filters.data?.workspaces ?? [])}
         {select('tag', 'Tag', filters.data?.tags ?? [])}
         {select('status', 'Status', ['active', 'archived'])}
         <label>From<input type="date" value={params.get('from') ?? ''} onChange={(e) => set('from', e.target.value)} /></label>

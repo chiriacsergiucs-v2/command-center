@@ -6,6 +6,7 @@ import { api, ApiError } from '../../api';
 import { AiNotice, ConfirmButton, ErrorNote, errorText, send, useLoad } from '../collections/util';
 import { ActionsEditor, type ActionDraft, type Choices } from './ActionsEditor';
 import { ConditionNode } from './ConditionBuilder';
+import { RuleHistory } from './History';
 import { group, modelCalls, needsAi, nextId, toCondition, toNode, type Node } from './model';
 import { Preview } from './Preview';
 import { ReprocessPanel } from './Reprocess';
@@ -152,6 +153,7 @@ function Editor({ rule, choices, aiAvailable }: { rule: Rule | null; choices: Ch
           <h2>Reprocess past conversations</h2>
           {dirty && <p>Save the rule first; reprocessing uses the saved version.</p>}
           <ReprocessPanel key={version} url={`/rules/${rule.id}/reprocess`} disabled={dirty} />
+          <RuleHistory key={`history-${version}`} ruleId={rule.id} />
         </>
       )}
     </>

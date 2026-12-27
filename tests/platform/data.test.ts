@@ -78,9 +78,13 @@ describe('backup and restore (R-12.10, E22, E23)', () => {
     expect(made.status).toBe(201);
     expect(made.body.name).toMatch(/^app-\d{8}-\d{6}(-\d+)?\.db$/);
     expect((await call('/api/data/backups')).body.backups.map((b: { name: string }) => b.name)).toContain(made.body.name);
-    expect((await call(`/api/data/backups/${made.body.name}`)).text.startsWith('SQLite format 3')).toBe(true);
-    expect((await call('/api/data/backups/..%2Fapp.db')).status).toBe(404);
-    expect((await call('/api/data/backups/master.key')).status).toBe(404);
+    const download = (name: string, password = 'correct-horse-battery') => call(`/api/data/backups/${name}`, 'POST', { password });
+    expect((await download(made.body.name)).text.startsWith('SQLite format 3')).toBe(true);
+    // The password is asked again: a signed-in browser alone gets nothing.
+    expect((await download(made.body.name, 'wrong-password-x')).status).toBe(403);
+    expect((await call(`/api/data/backups/${made.body.name}`)).text).not.toContain('SQLite format 3');
+    expect((await download('..%2Fapp.db')).status).toBe(404);
+    expect((await download('master.key')).status).toBe(404);
   });
 
   test('keeps the last 14 backups', async () => {

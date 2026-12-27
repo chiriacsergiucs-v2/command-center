@@ -5,6 +5,7 @@ import type { Variable } from '../../shared/prompts.js';
 import type { AiProvider } from '../ai.js';
 import type { AuthEnv } from '../auth.js';
 import type { Db } from '../db.js';
+import { aiLimit } from '../rate-limit.js';
 import { AppError } from '../errors.js';
 import * as s from './schemas.js';
 import { createSnippet } from './snippets.js';
@@ -160,6 +161,7 @@ export function editorRoutes(db: Db, ai: AiProvider) {
       const version = select(db, promptId(c), input);
       editable(version);
       const task = input.instruction ? `${TASKS[action]} User request: ${input.instruction}` : TASKS[action];
+      aiLimit(db, 'editor');
       return c.json(await propose(ai, version, input.start, input.end, task));
     });
   }
@@ -171,7 +173,10 @@ export function editorRoutes(db: Db, ai: AiProvider) {
       .parse(await c.req.json());
     const version = select(db, promptId(c), input);
     editable(version);
-    if (input.text === undefined) return c.json(await propose(ai, version, input.start, input.end, `${TASKS.replace} User request: ${input.instruction}`));
+    if (input.text === undefined) {
+      aiLimit(db, 'editor');
+      return c.json(await propose(ai, version, input.start, input.end, `${TASKS.replace} User request: ${input.instruction}`));
+    }
     const next = splice(version.body, version.protectedSpans, input.start, input.end, input.text);
     const saved = saveVersion(db, c.get('userId'), promptId(c), input.version, { body: next.body, protectedSpans: next.spans, changeSummary: 'Replaced text' });
     return c.json({ version: saved }, 201);

@@ -7,8 +7,9 @@ import type { AiProvider } from '../ai.js';
 import { newId, now, type Db } from '../db.js';
 import { AppError } from '../errors.js';
 import { enqueue, PermanentError, type Job, type JobHandler, type JobType } from '../jobs.js';
+import { aiLimit } from '../rate-limit.js';
 import { prepare, type Apply, type ApplyEnv } from './actions.js';
-import { loadSession, regexTest, selectSessions, type SessionData } from './context.js';
+import { loadSession, regexTest, selectSessions, withRegexBudget, type SessionData } from './context.js';
 import { askJson, Skip, WAITING } from './model.js';
 import { getRule, ruleAtVersion } from './store.js';
 
@@ -161,9 +162,10 @@ async function runRule(db: Db, ai: AiProvider, job: Job): Promise<void> {
 }
 
 export async function previewRule(db: Db, ai: AiProvider, rule: RuleDefinition, sessionId: string) {
+  aiLimit(db, 'rule-preview');
   const session = loadSession(db, sessionId);
   if (!session) throw new AppError(404, 'Session not found');
-  const { trace, waiting } = await match(db, ai, rule.condition, session);
+  const { trace, waiting } = await withRegexBudget(() => match(db, ai, rule.condition, session));
   return {
     matched: trace.result,
     inScope: inScope(rule, session),
@@ -222,7 +224,7 @@ export function createHandlers(db: Db, ai: AiProvider): Partial<Record<JobType, 
         if (inScope(rule, session)) queueRun(db, { ruleId: id, version: rule.version, sessionId, revision, runNo: 0 }, needsAi(rule), undefined, job);
       }
     },
-    run_rule: (job) => runRule(db, ai, job),
+    run_rule: (job) => withRegexBudget(() => runRule(db, ai, job)),
     reprocess(job) {
       const { ruleId, sessionIds } = z.object({ ruleId: z.string(), sessionIds: z.array(z.string()) }).parse(job.payload);
       const rule = getRule(db, ruleId);

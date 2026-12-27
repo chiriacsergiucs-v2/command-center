@@ -5,10 +5,21 @@ export function sessionTags(db: Db, sessionId: string): string[] {
   return (db.prepare('SELECT tag FROM session_tags WHERE session_id = ? ORDER BY tag').all(sessionId) as { tag: string }[]).map((r) => r.tag);
 }
 
+const addTags = (db: Db, sessionId: string, tags: string[], origin: 'source' | 'user') => {
+  const insert = db.prepare('INSERT OR IGNORE INTO session_tags (session_id, tag, origin) VALUES (?, ?, ?)');
+  for (const tag of tags) insert.run(sessionId, tag, origin);
+};
+
+/** The user's edit: the list becomes exactly `tags`; a tag that stays keeps its origin. */
 export function setTags(db: Db, sessionId: string, tags: string[]): void {
-  db.prepare('DELETE FROM session_tags WHERE session_id = ?').run(sessionId);
-  const insert = db.prepare('INSERT OR IGNORE INTO session_tags (session_id, tag) VALUES (?, ?)');
-  for (const tag of tags) insert.run(sessionId, tag);
+  db.prepare('DELETE FROM session_tags WHERE session_id = ? AND tag NOT IN (SELECT value FROM json_each(?))').run(sessionId, JSON.stringify(tags));
+  addTags(db, sessionId, tags, 'user');
+}
+
+/** A new revision from the source replaces the source's tags and leaves the user's. */
+export function setSourceTags(db: Db, sessionId: string, tags: string[]): void {
+  db.prepare("DELETE FROM session_tags WHERE session_id = ? AND origin = 'source'").run(sessionId);
+  addTags(db, sessionId, tags, 'source');
 }
 
 export function indexSession(db: Db, sessionId: string): void {
@@ -45,7 +56,43 @@ export function detachSources(db: Db, messageIds: string[], sessionId: string | 
   ).run(...args);
 }
 
+const REMOVED = '- [removed: the source session was deleted]';
+
+/** Executions that only quoted the session as retrieved context stay, without the quoted text. */
+function redactRetrieved(db: Db, sessionId: string): void {
+  const rows = db.prepare(
+    'SELECT r.execution_id AS id, r.entry, e.session_id AS copy FROM execution_retrievals r JOIN executions e ON e.id = r.execution_id WHERE r.session_id = ?',
+  ).all(sessionId) as { id: string; entry: string; copy: string | null }[];
+  for (const { id, entry, copy } of rows) {
+    // The step log holds before and after texts and diffs of them, so it goes as a whole.
+    db.prepare("UPDATE executions SET processed_input = replace(processed_input, ?, ?), transform_log_json = '[]' WHERE id = ?").run(entry, REMOVED, id);
+    db.prepare('UPDATE execution_messages SET content = replace(content, ?, ?) WHERE execution_id = ?').run(entry, REMOVED, id);
+    const messages = db.prepare('SELECT id, content FROM messages WHERE session_id = ? AND instr(content, ?) > 0').all(copy, entry) as { id: string; content: string }[];
+    removeMessageDocs(db, messages.map((m) => m.id));
+    for (const message of messages) {
+      const content = message.content.replaceAll(entry, () => REMOVED);
+      db.prepare('UPDATE messages SET content = ? WHERE id = ?').run(content, message.id);
+      db.prepare('DELETE FROM message_versions WHERE message_id = ?').run(message.id);
+      db.prepare("INSERT INTO search_fts (kind, ref_id, title, body) VALUES ('message', ?, '', ?)").run(message.id, content);
+    }
+  }
+  db.prepare('DELETE FROM execution_retrievals WHERE session_id = ?').run(sessionId);
+}
+
+/** Executions run on the session, or recorded as it, hold its text: they and their own sessions go too. */
+function deleteExecutionsOf(db: Db, sessionId: string): void {
+  const rows = db.prepare('SELECT id, session_id FROM executions WHERE session_id = ? OR source_session_id = ?').all(sessionId, sessionId) as
+    { id: string; session_id: string | null }[];
+  for (const row of rows) {
+    // Deleted before recursing, so no execution is visited twice.
+    if (!db.prepare('DELETE FROM executions WHERE id = ?').run(row.id).changes) continue;
+    if (row.session_id && row.session_id !== sessionId) deleteSession(db, row.session_id);
+  }
+}
+
 export function deleteSession(db: Db, sessionId: string): void {
+  redactRetrieved(db, sessionId);
+  deleteExecutionsOf(db, sessionId);
   const messageIds = (db.prepare('SELECT id FROM messages WHERE session_id = ?').all(sessionId) as { id: string }[]).map((r) => r.id);
   detachSources(db, messageIds, sessionId);
   removeMessageDocs(db, messageIds);

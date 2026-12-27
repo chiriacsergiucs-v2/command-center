@@ -19,6 +19,7 @@ const titles = {
   executions: 'Execution history',
   api_usage: 'API usage',
   insights: 'Actionable insights',
+  notifications: 'Notifications',
 } as const;
 type Kind = keyof typeof titles;
 
@@ -27,6 +28,7 @@ interface Entry {
   id: string; title: string; href: string; detail?: string; at?: string | null;
   review?: { collectionId: string; itemId: string; version: number };
   retryJobId?: string;
+  notificationId?: string;
 }
 interface Data {
   entries: Entry[]; fullHref: string; empty: string; total?: number;
@@ -108,6 +110,9 @@ function Body({ data, act }: { data: Data; act: (path: string, body?: unknown) =
                   Mark reviewed
                 </button>
               )}
+              {e.notificationId && (
+                <button type="button" aria-label={`Mark ${e.title} read`} onClick={() => act(`/notifications/${e.notificationId}/read`)}>Mark read</button>
+              )}
               {e.retryJobId && (
                 <button type="button" aria-label={`Retry ${e.title}`} onClick={() => act(`/jobs/${encodeURIComponent(e.retryJobId!)}/retry`)}>Retry</button>
               )}
@@ -146,7 +151,7 @@ function Card({ widget, index, count, editing, collections, act, change, move, r
             aria-label={`Reorder ${name}: press space, then arrow keys`}>⠿</button>
         )}
         <h2>{name}</h2>
-        {widget.data && <Link to={widget.data.fullHref} aria-label={`Open full view: ${name}`}>Open</Link>}
+        {widget.data && widget.kind !== 'notifications' && <Link to={widget.data.fullHref} aria-label={`Open full view: ${name}`}>Open</Link>}
       </div>
       {editing && (
         <div className="stack">

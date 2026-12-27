@@ -1,3 +1,5 @@
+import type { Context } from 'hono';
+import type { Db } from './db.js';
 import { AppError } from './errors.js';
 
 /** Fixed-window limiter held in memory; the app runs as a single process. */
@@ -13,4 +15,17 @@ export function rateLimiter(limit: number, windowMs: number) {
     }
     if (++entry.count > limit) throw new AppError(429, 'Too many requests');
   };
+}
+
+export const clientAddress = (c: Context): string =>
+  (c.env as { incoming?: { socket?: { remoteAddress?: string } } })?.incoming?.socket?.remoteAddress ?? 'local';
+
+const AI_PER_MINUTE = 30;
+const aiLimits = new WeakMap<Db, ReturnType<typeof rateLimiter>>();
+
+/** Routes that can spend money, limited per kind. */
+export function aiLimit(db: Db, bucket: string): void {
+  let limit = aiLimits.get(db);
+  if (!limit) aiLimits.set(db, (limit = rateLimiter(AI_PER_MINUTE, 60_000)));
+  limit(bucket);
 }

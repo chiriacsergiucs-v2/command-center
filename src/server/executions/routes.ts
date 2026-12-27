@@ -57,6 +57,7 @@ export function executionModules(db: Db, ai: AiProvider): Module[] {
     const input = executionInput.parse(await c.req.json());
     limit(c.get('userId'));
     const id = await createExecution(db, ai, input);
+    audit(db, c.get('userId'), 'execution.run', 'execution', id);
     return stream(c, id);
   });
 
@@ -75,12 +76,15 @@ export function executionModules(db: Db, ai: AiProvider): Module[] {
     const row = executionRow(db, c.req.param('id'));
     limit(c.get('userId'));
     continueExecution(db, row.id, content);
+    audit(db, c.get('userId'), 'execution.continue', 'execution', row.id);
     return stream(c, row.id);
   });
 
   app.post('/:id/cancel', (c) => {
     const row = executionRow(db, c.req.param('id'));
-    return c.json({ cancelled: cancelExecution(row.id) });
+    const cancelled = cancelExecution(row.id);
+    if (cancelled) audit(db, c.get('userId'), 'execution.cancel', 'execution', row.id);
+    return c.json({ cancelled });
   });
 
   app.delete('/:id', (c) => {

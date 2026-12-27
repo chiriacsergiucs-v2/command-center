@@ -4,7 +4,7 @@ import { Account } from './Account';
 import { Anthropic } from './Anthropic';
 import { AuditLog } from './AuditLog';
 import { Data } from './Data';
-import { Failures } from './Failures';
+import { Failures, RefusedPushes } from './Failures';
 import { Tokens } from './Tokens';
 
 function Settings() {
@@ -14,6 +14,7 @@ function Settings() {
       <Anthropic />
       <Tokens />
       <Failures />
+      <RefusedPushes />
       <Data />
       <AuditLog />
       <Account />

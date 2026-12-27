@@ -110,7 +110,10 @@ const capabilities = (db: Db, id: string): Model => readCache(db)?.models.find((
 
 // ---------- budget (R-12.8, R-10.3) ----------
 
+/** Worst-case cost (input plus the whole output budget) of the calls in flight. */
 const reserved = new WeakMap<Db, number>();
+/** A call is refused rather than cut down to less output than this. */
+const MIN_OUTPUT_TOKENS = 256;
 
 const estimateTokens = (call: Pick<ModelCall, 'system' | 'messages' | 'schema'>): number =>
   Math.ceil(
@@ -130,12 +133,18 @@ export function preflight(db: Db, call: Pick<ModelCall, 'model' | 'system' | 'me
   }
   const price = priceFor(db, call.model);
   const inputCost = costMicros(price, { input, output: 0, cacheRead: 0, cacheWrite: 0 });
+  maxTokens = Math.max(1, maxTokens);
   const limit = monthlyLimitUsd(db);
   if (limit !== null) {
-    const spent = spentThisMonthMicros(db) + (reserved.get(db) ?? 0);
-    if (spent >= limit * 1e6 || spent + inputCost > limit * 1e6) throw new AiBlocked('Monthly spend limit reached');
+    const left = limit * 1e6 - spentThisMonthMicros(db) - (reserved.get(db) ?? 0);
+    if (left <= 0 || inputCost > left) throw new AiBlocked('Monthly spend limit reached');
+    // The output budget shrinks to what is still affordable, so the worst case stays inside the limit.
+    const perMillion = costMicros(price, { input: 0, output: 1_000_000, cacheRead: 0, cacheWrite: 0 });
+    const affordable = perMillion > 0 ? Math.floor(((left - inputCost) * 1_000_000) / perMillion) : maxTokens;
+    if (affordable < Math.min(maxTokens, MIN_OUTPUT_TOKENS)) throw new AiBlocked('Monthly spend limit reached');
+    maxTokens = Math.min(maxTokens, affordable);
   }
-  return { key, maxTokens: Math.max(1, maxTokens), price, inputCost };
+  return { key, maxTokens, price, input };
 }
 
 function describe(e: unknown): { status: 422 | 502; message: string } {
@@ -152,7 +161,7 @@ function describe(e: unknown): { status: 422 | 502; message: string } {
 
 /** Every Messages API call goes through here: budget check, streaming, usage record. */
 export async function callModel(db: Db, call: ModelCall): Promise<ModelResult> {
-  const { key, maxTokens, price, inputCost } = preflight(db, call);
+  const { key, maxTokens, price, input } = preflight(db, call);
   const model = capabilities(db, call.model);
   const output: Anthropic.OutputConfig = {};
   if (call.effort && model.effort) output.effort = call.effort;
@@ -178,7 +187,9 @@ export async function callModel(db: Db, call: ModelCall): Promise<ModelResult> {
     usage.cacheRead = u.cache_read_input_tokens ?? usage.cacheRead;
     usage.cacheWrite = u.cache_creation_input_tokens ?? usage.cacheWrite;
   };
-  reserved.set(db, (reserved.get(db) ?? 0) + inputCost);
+  // No await since preflight, so a concurrent call sees this reservation.
+  const worstCase = costMicros(price, { input, output: params.max_tokens, cacheRead: 0, cacheWrite: 0 });
+  reserved.set(db, (reserved.get(db) ?? 0) + worstCase);
   let done = false;
   try {
     const stream = client(key).messages.stream(params, { signal: call.signal });
@@ -205,7 +216,7 @@ export async function callModel(db: Db, call: ModelCall): Promise<ModelResult> {
     const { status, message } = describe(e);
     throw new CallFailed(status, call.signal?.aborted ? 'Cancelled' : message, usage, cost);
   } finally {
-    reserved.set(db, (reserved.get(db) ?? 0) - inputCost);
+    reserved.set(db, (reserved.get(db) ?? 0) - worstCase);
     if (!done) cost = costMicros(price, usage);
     db.prepare(
       `INSERT INTO api_usage (id, at, purpose, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd_micros, execution_id)

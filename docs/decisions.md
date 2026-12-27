@@ -28,7 +28,7 @@ replaces an earlier one, the earlier one is marked.
 | Structured outputs for extraction, schema failures retried once | fewer parse errors | one extra call on failure |
 | Single owner account in v1 | multi-user was not asked for | schema and permission work later |
 | Regex via RE2 if it installs, else a time-budgeted engine | prevents ReDoS from user patterns | some PCRE syntax unsupported |
-| Tests run against a local fake Anthropic API (*tests not written*) | no key available; deterministic | a live smoke test needs a user key |
+| Tests run against a local fake Anthropic API (*done: `pnpm test`, `pnpm e2e`*) | no key available; deterministic | a live smoke test needs a user key |
 | No mock implementations in the shipped app | brief forbids placeholders in delivered features | none |
 | Spend caps and recursion guards on by default | brief, section 10 | legitimate pipelines may hit caps |
 | Call cost shown in USD from a user-editable price table | prices change | displayed cost differs from the bill |
@@ -54,6 +54,11 @@ ones above. Further rulings:
 
 ## Limitations recorded
 
+- Never run against the live Anthropic API: AI paths are tested only against the local fake
+  (`tests/ai/fake-anthropic.ts`).
+- The SDK sends the API key as `Authorization: Bearer`.
+- Tests are written: `pnpm test` (Vitest) and `pnpm e2e` (browser smoke test). The rulings above about
+  writing tests last record the build order.
 - Specification step (historical): no code; the Claude Code exporter was not included (it now exists in
   `integrations/claude-code`); no live API verification.
 - The specification's review fixes were checked by their writer only.

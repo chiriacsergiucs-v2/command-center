@@ -14,6 +14,7 @@ const listQuery = z.object({
   source: z.string().max(100).optional(),
   project: z.string().max(200).optional(),
   repo: z.string().max(200).optional(),
+  workspace: z.string().max(200).optional(),
   tag: z.string().max(60).optional(),
   status: z.enum(['active', 'archived']).optional(),
   from: day.optional(),
@@ -62,6 +63,7 @@ export function sessionRoutes(db: Db) {
     if (query.source) add('src.slug = ?', query.source);
     if (query.project) add('p.name = ?', query.project);
     if (query.repo) add('r.name = ?', query.repo);
+    if (query.workspace) add('w.name = ?', query.workspace);
     if (query.tag) add('EXISTS (SELECT 1 FROM session_tags t WHERE t.session_id = s.id AND t.tag = ?)', query.tag);
     if (query.status) add('s.status = ?', query.status);
     if (query.from) add('s.started_at >= ?', new Date(query.from).toISOString());
@@ -88,6 +90,7 @@ export function sessionRoutes(db: Db) {
       sources: names('SELECT slug AS name FROM sources ORDER BY slug'),
       projects: names("SELECT name FROM projects WHERE kind = 'project' ORDER BY name"),
       repos: names("SELECT name FROM projects WHERE kind = 'repo' ORDER BY name"),
+      workspaces: names("SELECT name FROM projects WHERE kind = 'workspace' ORDER BY name"),
       tags: names('SELECT DISTINCT tag AS name FROM session_tags ORDER BY tag'),
     });
   });
@@ -126,6 +129,29 @@ export function sessionRoutes(db: Db) {
       return found.length;
     })();
     return c.json({ deleted });
+  });
+
+  /** Pushes that did not become a revision, so a failing sender can be diagnosed. */
+  app.get('/ingest-events', (c) => {
+    const events = db
+      .prepare(
+        `SELECT e.id, e.at, e.outcome, t.label AS token, src.slug AS source, s.id AS session_id, s.title AS session_title,
+           COALESCE(json_extract(e.response_json, '$.body.error'), json_extract(e.response_json, '$.error')) AS error
+         FROM ingest_events e
+         LEFT JOIN api_tokens t ON t.id = e.token_id
+         LEFT JOIN sources src ON src.id = t.source_id
+         LEFT JOIN sessions s ON s.id = e.session_id
+         WHERE e.outcome IN ('rejected','conflict') ORDER BY e.at DESC, e.id DESC LIMIT 100`,
+      )
+      .all();
+    return c.json({ events });
+  });
+
+  app.get('/:id/messages/:messageId/versions', (c) => {
+    const { id } = find(c.req.param('id'));
+    const message = db.prepare('SELECT id FROM messages WHERE id = ? AND session_id = ?').get(c.req.param('messageId'), id) as { id: string } | undefined;
+    if (!message) throw notFound('Message');
+    return c.json({ versions: db.prepare('SELECT revision, content FROM message_versions WHERE message_id = ? ORDER BY revision DESC').all(message.id) });
   });
 
   app.get('/:id', (c) => {

@@ -7,6 +7,7 @@ import type { AuthEnv } from '../auth.js';
 import { now, type Db } from '../db.js';
 import { AppError, notFound } from '../errors.js';
 import { PermanentError } from '../jobs.js';
+import { aiLimit } from '../rate-limit.js';
 import { askJson, Skip } from '../rules/model.js';
 import {
   changedValues, claimsForEntity, contradictions, decisions, entities, gaps, mergeSuggestions, OPEN_KINDS, records, repeated, retrieve, trends,
@@ -81,6 +82,7 @@ export function insightModules(db: Db, ai: AiProvider): Module[] {
     const result = found(question.parse(((await c.req.json()) as { question?: unknown }).question));
     if (!ai.available()) return c.json(result);
     if (result.claims.length === 0 && result.sources.length === 0) return c.json({ ...result, notice: 'No stored sources match this question.' });
+    aiLimit(db, 'query');
     const data = JSON.stringify({
       claims: result.claims.map((x) => ({ id: x.id, subject: x.entity, predicate: x.predicate, value: x.value, observedAt: x.observedAt, excerpts: x.sources.map((s) => s.excerpt).filter(Boolean) })),
       sources: result.sources.map((s) => ({ title: s.title, excerpt: s.excerpt })),

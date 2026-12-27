@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { api } from '../../api';
 import { ErrorNotice, Skeleton, errorText, formatTime, useLoad } from '../sessions/shared';
 
@@ -12,6 +13,45 @@ interface Job {
   last_error: string | null;
   updated_at: string;
   history: { attempt: number; started_at: string; finished_at: string | null; outcome: string | null; error: string | null }[];
+}
+
+interface IngestEvent {
+  id: string;
+  at: string;
+  outcome: 'rejected' | 'conflict';
+  token: string | null;
+  source: string | null;
+  session_id: string | null;
+  session_title: string | null;
+  error: string | null;
+}
+
+export function RefusedPushes() {
+  const { data, error, reload } = useLoad<{ events: IngestEvent[] }>('/sessions/ingest-events');
+  return (
+    <section className="stack" aria-labelledby="refused-heading">
+      <div className="notice">
+        <h2 id="refused-heading">Refused pushes</h2>
+        <button type="button" onClick={reload}>Refresh</button>
+      </div>
+      {error && <ErrorNotice message={error} onRetry={reload} />}
+      {!data && !error && <Skeleton rows={2} />}
+      {data && data.events.length === 0 && <p className="muted">No rejected or conflicting pushes.</p>}
+      {data && data.events.length > 0 && (
+        <ul className="plain-list">
+          {data.events.map((event) => (
+            <li key={event.id} className="card wrap">
+              <span className="chip">{event.outcome}</span> <span className="error">{event.error}</span>
+              <div className="muted">
+                {[event.source, event.token, formatTime(event.at)].filter(Boolean).join(' · ')}
+                {event.session_id && <> · <Link to={`/sessions/${encodeURIComponent(event.session_id)}`}>{event.session_title ?? 'session'}</Link></>}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
 }
 
 export function Failures() {

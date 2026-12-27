@@ -44,3 +44,15 @@ export async function apiStream(path: string, body: unknown, onEvent: (event: st
     }
   }
 }
+
+/** POSTs and returns the response as a file. */
+export async function apiBlob(path: string, body: unknown): Promise<Blob> {
+  const headers: Record<string, string> = { 'content-type': 'application/json' };
+  if (csrfToken) headers['x-csrf-token'] = csrfToken;
+  const response = await fetch(`/api${path}`, { method: 'POST', headers, body: JSON.stringify(body) });
+  if (!response.ok) {
+    const data = (await response.json().catch(() => ({}))) as { error?: string };
+    throw new ApiError(response.status, data.error ?? `Request failed (${response.status})`);
+  }
+  return response.blob();
+}

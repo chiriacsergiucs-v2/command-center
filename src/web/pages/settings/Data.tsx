@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { api } from '../../api';
+import { api, apiBlob } from '../../api';
 import { ErrorNotice, Skeleton, errorText, formatTime, useLoad } from '../sessions/shared';
 
 interface Backup {
@@ -9,6 +9,46 @@ interface Backup {
 }
 
 const size = (bytes: number) => (bytes < 1024 * 1024 ? `${Math.ceil(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
+
+function Download({ name }: { name: string }) {
+  const [open, setOpen] = useState(false);
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  async function download(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError('');
+    try {
+      const url = URL.createObjectURL(await apiBlob(`/data/backups/${encodeURIComponent(name)}`, { password }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = name;
+      link.click();
+      // Some browsers read the URL after click() returns.
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      setOpen(false);
+      setPassword('');
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!open) return <div><button type="button" aria-label={`Download ${name}`} onClick={() => setOpen(true)}>Download…</button></div>;
+  return (
+    <form className="stack" aria-label={`Download ${name}`} onSubmit={(e) => void download(e)}>
+      <label>Password<input type="password" autoFocus value={password} autoComplete="current-password" onChange={(e) => setPassword(e.target.value)} /></label>
+      {error && <ErrorNotice message={error} />}
+      <div className="notice">
+        <button type="button" disabled={busy} onClick={() => { setOpen(false); setPassword(''); setError(''); }}>Cancel</button>
+        <button type="submit" disabled={busy || !password}>{busy ? 'Downloading…' : 'Download'}</button>
+      </div>
+    </form>
+  );
+}
 
 function Backups() {
   const { data, error, reload } = useLoad<{ backups: Backup[] }>('/data/backups');
@@ -44,8 +84,9 @@ function Backups() {
         <ul className="plain-list">
           {data.backups.map((b) => (
             <li key={b.name} className="card wrap">
-              <a href={`/api/data/backups/${encodeURIComponent(b.name)}`} download aria-label={`Download ${b.name}`}>{b.name}</a>
+              <div>{b.name}</div>
               <div className="muted">{size(b.size)} · {formatTime(b.createdAt)}</div>
+              <Download name={b.name} />
             </li>
           ))}
         </ul>

@@ -133,12 +133,14 @@ export function groupRoutes(db: Db) {
     const data = await validate(await c.req.json());
     const groupId = newId();
     db.prepare('INSERT INTO component_groups (id, title, components_json, created_at, updated_at) VALUES (?,?,?,?,?)').run(groupId, data.title, JSON.stringify(data.components), now(), now());
+    audit(db, c.get('userId'), 'component_group.create', 'component_group', groupId);
     return c.json({ group: get(groupId) }, 201);
   });
   app.put('/:id', async (c) => {
     const data = await validate(await c.req.json(), c.req.param('id'));
     get(c.req.param('id'));
     db.prepare('UPDATE component_groups SET title = ?, components_json = ?, updated_at = ? WHERE id = ?').run(data.title, JSON.stringify(data.components), now(), c.req.param('id'));
+    audit(db, c.get('userId'), 'component_group.update', 'component_group', c.req.param('id'));
     return c.json({ group: get(c.req.param('id')) });
   });
   app.delete('/:id', (c) => {
@@ -150,6 +152,7 @@ export function groupRoutes(db: Db) {
     ).get(c.req.param('id'));
     if (referenced) throw new AppError(409, 'Component group is used by prompts');
     db.prepare('DELETE FROM component_groups WHERE id = ?').run(c.req.param('id'));
+    audit(db, c.get('userId'), 'component_group.delete', 'component_group', c.req.param('id'));
     return c.json({ ok: true });
   });
 

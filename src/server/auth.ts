@@ -7,7 +7,7 @@ import { audit } from './audit.js';
 import { config } from './config.js';
 import { newId, now, sha256, type Db } from './db.js';
 import { AppError } from './errors.js';
-import { rateLimiter } from './rate-limit.js';
+import { clientAddress as client, rateLimiter } from './rate-limit.js';
 
 export type AuthEnv = { Variables: { userId: string } };
 
@@ -63,7 +63,6 @@ export function requireAuth(db: Db): MiddlewareHandler<AuthEnv> {
 export function authRoutes(db: Db, onFirstUser: (userId: string) => void) {
   const app = new Hono<AuthEnv>();
   const limit = rateLimiter(10, 15 * 60_000);
-  const client = (c: Context) => (c.env as { incoming?: { socket?: { remoteAddress?: string } } })?.incoming?.socket?.remoteAddress ?? 'local';
   const hasUser = () => (db.prepare('SELECT COUNT(*) AS n FROM users').get() as { n: number }).n > 0;
 
   app.get('/state', (c) => {

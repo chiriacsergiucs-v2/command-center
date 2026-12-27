@@ -210,3 +210,13 @@ test('R-9.5: cache tokens are counted and an edited price applies to the next ca
   const run = await t.stream('/api/executions', { text: 'priced' });
   expect(run.execution).toMatchObject({ cacheReadTokens: 1000, cacheWriteTokens: 200, costUsdMicros: 100 * 10 + 10 * 30 + 1000 * 1 + 200 * 12 });
 });
+
+test('R-12.6: running and continuing an execution are audited', async () => {
+  const t = await app();
+  fake.queue.push({ text: 'one' }, { text: 'two' });
+  const first = await t.stream('/api/executions', { text: 'hi' });
+  await t.stream(`/api/executions/${first.execution.id}/messages`, { content: 'again' });
+  expect(t.rows('SELECT action FROM audit_log WHERE entity_id = ? ORDER BY rowid', first.execution.id)).toEqual([
+    { action: 'execution.run' }, { action: 'execution.continue' },
+  ]);
+});

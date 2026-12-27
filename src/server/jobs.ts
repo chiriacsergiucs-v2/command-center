@@ -52,8 +52,16 @@ export function enqueue(db: Db, type: JobType, payload: unknown, options: Enqueu
   return result.changes === 1 ? id : null;
 }
 
+/** A job whose process died has used that attempt: without one left it is dead, not queued again. */
 export function recoverStaleJobs(db: Db): number {
-  return db.prepare("UPDATE jobs SET status = 'queued', lease_until = NULL, updated_at = ? WHERE status = 'running' AND (lease_until IS NULL OR lease_until < ?)").run(now(), new Date(Date.now() - GRACE_MS).toISOString()).changes;
+  const stale = "status = 'running' AND (lease_until IS NULL OR lease_until < ?)";
+  const cutoff = new Date(Date.now() - GRACE_MS).toISOString();
+  return db.transaction(() => {
+    const dead = db.prepare(
+      `UPDATE jobs SET status = 'dead', lease_until = NULL, last_error = 'Interrupted with no attempts left', updated_at = ? WHERE ${stale} AND attempts >= max_attempts`,
+    ).run(now(), cutoff).changes;
+    return dead + db.prepare(`UPDATE jobs SET status = 'queued', lease_until = NULL, updated_at = ? WHERE ${stale}`).run(now(), cutoff).changes;
+  })();
 }
 
 export function retryJob(db: Db, id: string): boolean {

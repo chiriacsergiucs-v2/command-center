@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import vm from 'node:vm';
 import type { EvalContext, SessionFilter } from '../../shared/rules.js';
 import type { Db } from '../db.js';
@@ -9,13 +10,30 @@ const REGEX_TIMEOUT_MS = 50;
 const testScript = new vm.Script('new RegExp(pattern, flags).test(input)');
 const matchScript = new vm.Script('Array.from(input.matchAll(new RegExp(pattern, flags)), (m) => m[1] ?? m[0]).slice(0, 100)');
 
+/** Regex time one rule run or preview may spend in total: the event loop is blocked meanwhile. */
+const REGEX_BUDGET_MS = 500;
+const budget = new AsyncLocalStorage<{ left: number }>();
+/** Everything `run` matches, across all values and awaits, shares one budget. */
+export const withRegexBudget = <T>(run: () => T): T => budget.run({ left: REGEX_BUDGET_MS }, run);
+// Reused: a new context per value would cost more than the matching.
+const sandbox = vm.createContext({});
+
 // User patterns can backtrack catastrophically (E6): cap the input and the time.
 function sandboxed(script: vm.Script, pattern: string, flags: string, input: string): unknown {
+  const shared = budget.getStore();
+  const timeout = Math.floor(Math.min(REGEX_TIMEOUT_MS, shared?.left ?? REGEX_TIMEOUT_MS));
+  const tooLong = () => new AppError(422, 'Regular expression took too long; simplify the pattern');
+  if (timeout < 1) throw tooLong();
+  const started = performance.now();
   try {
-    return script.runInNewContext({ pattern, flags, input: input.slice(0, MAX_REGEX_INPUT) }, { timeout: REGEX_TIMEOUT_MS });
+    Object.assign(sandbox, { pattern, flags, input: input.slice(0, MAX_REGEX_INPUT) });
+    return script.runInContext(sandbox, { timeout });
   } catch (e) {
     if ((e as { code?: string }).code !== 'ERR_SCRIPT_EXECUTION_TIMEOUT') throw e;
-    throw new AppError(422, 'Regular expression took too long; simplify the pattern');
+    throw tooLong();
+  } finally {
+    Object.assign(sandbox, { input: '' });
+    if (shared) shared.left -= performance.now() - started;
   }
 }
 export const regexTest = (pattern: string, flags: string, input: string): boolean => sandboxed(testScript, pattern, flags, input) === true;

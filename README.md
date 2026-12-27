@@ -8,8 +8,8 @@ AI features (running prompts, AI rule actions and semantic conditions, AI pipeli
 actions, answers to questions) need an Anthropic API key, entered under Settings, Anthropic. Without
 one, deterministic features work and AI work is skipped or refused, never faked. A monthly spend
 limit (default 20 USD) and a per-execution token cap (default 200000) are checked before every call.
-Automated tests are not written yet, and the Anthropic integration has not been run against the live
-API.
+The Anthropic integration has only been tested against a local fake, never against the live API. The
+SDK sends the key as `Authorization: Bearer`.
 
 ## Run locally
 
@@ -26,7 +26,7 @@ directory. The first visit creates the single owner account (password of 10+ cha
 before anyone else can reach the port.
 
 Development: `pnpm dev` (API, reloads) and `pnpm dev:web` (Vite, proxies `/api` to port 3000).
-Type check: `pnpm typecheck`.
+Type check: `pnpm typecheck`. Tests: `pnpm test`. Browser tests: `pnpm e2e` (after `pnpm build`).
 
 ## Deploy with Docker
 
@@ -34,24 +34,29 @@ Type check: `pnpm typecheck`.
 docker compose up -d --build
 ```
 
-The app listens on port 3000 and keeps its data in the `app-data` volume (`/data`). Migrations run at
-start; `/healthz` is the health check.
+The app listens on `127.0.0.1:3000` on the host only and keeps its data in the `app-data` volume
+(`/data`). Migrations run at start; `/healthz` is the health check.
 
-### HTTPS
+### Exposing it behind HTTPS
 
-The app serves plain HTTP and does not terminate TLS. `compose.yaml` publishes port 3000 on all
-interfaces with `SECURE_COOKIES=0`, which suits a trusted machine only. Before exposing it:
+The app serves plain HTTP and does not terminate TLS, and until the owner account exists anyone who
+reaches it can create it. Keep the loopback publish in `compose.yaml`, and:
 
-1. Put a TLS reverse proxy (Caddy, nginx, Traefik) in front.
+1. Create the owner account first, locally or through an SSH tunnel (`ssh -L 3000:127.0.0.1:3000 host`).
 2. Set `SECURE_COOKIES: '1'` in `compose.yaml` (login then works only over HTTPS).
-3. Publish the port on loopback only: `ports: ['127.0.0.1:3000:3000']`.
+3. Put a TLS reverse proxy (Caddy, nginx, Traefik) in front, forwarding to `127.0.0.1:3000`. With
+   Caddy on the host: `caddy reverse-proxy --from app.example.com --to 127.0.0.1:3000`.
+
+A proxy running in its own container cannot reach the host's loopback: add it to the same compose
+network, forward to `app:3000`, and remove the `ports` entry.
 
 Behind a proxy, the login rate limit (10 per 15 minutes) is counted per connecting address, so all
 users share the proxy's bucket.
 
 ## Backup and restore
 
-The server writes a backup every 24 hours of uptime to `DATA_DIR/backups` and keeps the last 14.
+The server writes a backup to `DATA_DIR/backups` whenever the newest one is older than 24 hours
+(checked at start and hourly) and keeps the last 14.
 You can also create and download them through the [data endpoints](docs/api.md#data). Backups are
 full database copies, including your conversations and password hash: store them accordingly.
 Copy them off the machine; a backup in the same volume does not survive losing the volume.

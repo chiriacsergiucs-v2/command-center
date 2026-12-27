@@ -1,7 +1,7 @@
 services:
   app:
     build: .
-    ports: ['3000:3000']
+    ports: ['127.0.0.1:3000:3000'] # first-run setup is open: expose only behind an HTTPS proxy
     volumes: ['app-data:/data']
     environment:
       SECURE_COOKIES: '0' # set to 1 behind an HTTPS reverse proxy

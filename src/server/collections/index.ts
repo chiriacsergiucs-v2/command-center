@@ -129,6 +129,7 @@ export function collectionModules(db: Db, ai: AiProvider): Module[] {
     const view = viewSchema.parse(await c.req.json());
     const id = newId();
     db.prepare('INSERT INTO saved_views (id, collection_id, name, layout, config_json) VALUES (?,?,?,?,?)').run(id, collection.id, view.name, view.layout, JSON.stringify(view.config));
+    audit(db, c.get('userId'), 'view.create', 'saved_view', id, { collectionId: collection.id });
     return c.json({ id, ...view }, 201);
   });
   app.put('/:id/views/:viewId', async (c) => {
@@ -136,10 +137,12 @@ export function collectionModules(db: Db, ai: AiProvider): Module[] {
     const id = c.req.param('viewId');
     const result = db.prepare('UPDATE saved_views SET name = ?, layout = ?, config_json = ? WHERE id = ? AND collection_id = ?').run(view.name, view.layout, JSON.stringify(view.config), id, load(c).id);
     if (!result.changes) throw notFound('View');
+    audit(db, c.get('userId'), 'view.update', 'saved_view', id);
     return c.json({ id, ...view });
   });
   app.delete('/:id/views/:viewId', (c) => {
     if (!db.prepare('DELETE FROM saved_views WHERE id = ? AND collection_id = ?').run(c.req.param('viewId'), load(c).id).changes) throw notFound('View');
+    audit(db, c.get('userId'), 'view.delete', 'saved_view', c.req.param('viewId'));
     return c.json({ ok: true });
   });
 

@@ -35,7 +35,44 @@ interface Detail {
 
 const LONG = 1500;
 
-function MessageItem({ message }: { message: Message }) {
+function EarlierVersions({ sessionId, message }: { sessionId: string; message: Message }) {
+  const [versions, setVersions] = useState<{ revision: number; content: string }[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  async function toggle() {
+    if (versions) return setVersions(null);
+    setBusy(true);
+    setError('');
+    try {
+      const path = `/sessions/${encodeURIComponent(sessionId)}/messages/${encodeURIComponent(message.id)}/versions`;
+      setVersions((await api<{ versions: { revision: number; content: string }[] }>(path)).versions);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="stack">
+      <div>
+        <button type="button" aria-expanded={versions !== null} disabled={busy} onClick={() => void toggle()}>
+          {versions ? 'Hide earlier versions' : 'Show earlier versions'}
+        </button>
+      </div>
+      {error && <ErrorNotice message={error} />}
+      {versions?.map((v) => (
+        <div key={v.revision} className="card">
+          <div className="muted">Revision {v.revision}</div>
+          <div className="content">{v.content}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function MessageItem({ sessionId, message }: { sessionId: string; message: Message }) {
   const [open, setOpen] = useState(false);
   const long = message.content.length > LONG;
   return (
@@ -53,6 +90,8 @@ function MessageItem({ message }: { message: Message }) {
           {open ? 'Show less' : 'Show full message'}
         </button>
       )}
+      {/* Keyed by revision so a reload after a new push drops the loaded list. */}
+      {message.earlier_versions > 0 && <EarlierVersions key={message.revision} sessionId={sessionId} message={message} />}
     </li>
   );
 }
@@ -206,7 +245,7 @@ export function SessionDetail() {
             <section aria-labelledby="conversation">
               <h2 id="conversation">Conversation</h2>
               {data.messages.length === 0 ? <p className="muted">This session has no messages.</p> : (
-                <ol className="plain-list">{data.messages.map((m) => <MessageItem key={m.id} message={m} />)}</ol>
+                <ol className="plain-list">{data.messages.map((m) => <MessageItem key={m.id} sessionId={data.session.id} message={m} />)}</ol>
               )}
             </section>
             <aside className="stack">

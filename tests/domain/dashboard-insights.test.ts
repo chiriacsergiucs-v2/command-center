@@ -51,7 +51,7 @@ describe('dashboard (R-6)', () => {
     await app.call('/api/dashboard/layout', 'PUT', { widgets: [] });
     expect(await widgets(app)).toEqual([]);
     await app.call('/api/dashboard/layout', 'DELETE');
-    expect(await widgets(app)).toHaveLength(10);
+    expect(await widgets(app)).toHaveLength(11);
   });
 });
 

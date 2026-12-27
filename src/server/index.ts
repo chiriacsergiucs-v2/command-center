@@ -1,13 +1,15 @@
 import { serve } from '@hono/node-server';
 import { config } from './config.js';
-import { createBackup } from './data/index.js';
+import { backupIfDue } from './backup-schedule.js';
 import { openDb } from './db.js';
 import { buildServer } from './server.js';
 
 const db = openDb();
 const { app, worker } = buildServer(db);
 worker.start();
-const backups = setInterval(() => createBackup(db), 24 * 3600 * 1000);
+// Checked at start and hourly, so restarts cannot postpone the daily backup.
+backupIfDue(db);
+const backups = setInterval(() => backupIfDue(db), 3600 * 1000);
 
 const server = serve({ fetch: app.fetch, port: config.port }, (info) => console.log(`listening on http://localhost:${info.port}`));
 

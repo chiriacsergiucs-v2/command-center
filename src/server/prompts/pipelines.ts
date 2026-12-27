@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { AI_STEP_KINDS, PRE_STEP_KINDS } from '../../shared/prompts.js';
 import type { AiProvider } from '../ai.js';
+import { aiLimit } from '../rate-limit.js';
 import { audit } from '../audit.js';
 import type { AuthEnv } from '../auth.js';
 import { newId, now, type Db } from '../db.js';
@@ -70,6 +71,7 @@ export function preprocessingRoutes(db: Db, ai: AiProvider) {
   });
 
   app.post('/run', async (c) => {
+    aiLimit(db, 'preprocessing');
     const input = z.object({
       text: s.body.optional(), promptId: s.id.optional(), version: z.number().int().min(1).optional(), variables: s.values.default({}),
       pipelineId: s.id.nullish(), projectRules: z.array(z.string().max(5000)).max(100).optional(),

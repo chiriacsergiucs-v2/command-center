@@ -2,7 +2,9 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import type { Module } from '../app.js';
 import type { AuthEnv } from '../auth.js';
-import { newId, type Db } from '../db.js';
+import { audit } from '../audit.js';
+import { newId, now, type Db } from '../db.js';
+import { notFound } from '../errors.js';
 import { actionableInsights } from '../insights/data.js';
 import { widgetData, widgetKinds, type WidgetConfig, type WidgetKind } from './widgets.js';
 
@@ -24,7 +26,7 @@ const widgetSchema = z.object({
 type Widget = z.infer<typeof widgetSchema>;
 
 const defaults: [WidgetKind, number, number][] = [
-  ['insights', 6, 2], ['new_items', 6, 2], ['recent_sessions', 6, 2], ['failures', 6, 2], ['collection_summary', 4, 2],
+  ['notifications', 12, 2], ['insights', 6, 2], ['new_items', 6, 2], ['recent_sessions', 6, 2], ['failures', 6, 2], ['collection_summary', 4, 2],
   ['pending_reviews', 4, 2], ['saved_prompts', 4, 2], ['recent_activity', 6, 2], ['executions', 6, 2], ['api_usage', 12, 2],
 ];
 const defaultLayout = (): Widget[] => defaults.map(([kind, w, h]) => ({ id: `default-${kind}`, kind, config: {}, w, h }));
@@ -80,12 +82,30 @@ export function dashboardModules(db: Db): Module[] {
   app.put('/layout', async (c) => {
     const { widgets } = z.object({ widgets: z.array(widgetSchema).max(40) }).parse(await c.req.json());
     save(c.get('userId'), widgets);
+    audit(db, c.get('userId'), 'dashboard.layout_update', 'dashboard');
     return c.json(view(c.get('userId')));
   });
   app.delete('/layout', (c) => {
     db.prepare('DELETE FROM dashboard_widgets WHERE user_id = ?').run(c.get('userId'));
+    audit(db, c.get('userId'), 'dashboard.layout_reset', 'dashboard');
     return c.json(view(c.get('userId')));
   });
 
-  return [{ path: 'dashboard', routes: app }];
+  const notifications = new Hono<AuthEnv>();
+  notifications.get('/', (c) => {
+    const { unread, limit } = z.object({ unread: z.enum(['true', 'false']).default('false'), limit: z.coerce.number().int().min(1).max(200).default(50) }).parse(c.req.query());
+    const rows = db.prepare(
+      `SELECT id, kind, title, body, target_ref AS target, read_at AS readAt, created_at AS createdAt FROM notifications
+       WHERE user_id = ? ${unread === 'true' ? 'AND read_at IS NULL' : ''} ORDER BY created_at DESC, id DESC LIMIT ?`,
+    ).all(c.get('userId'), limit);
+    return c.json({ notifications: rows });
+  });
+  notifications.post('/:id/read', (c) => {
+    const changed = db.prepare('UPDATE notifications SET read_at = COALESCE(read_at, ?) WHERE id = ? AND user_id = ?')
+      .run(now(), c.req.param('id'), c.get('userId')).changes;
+    if (!changed) throw notFound('Notification');
+    return c.json({ ok: true });
+  });
+
+  return [{ path: 'dashboard', routes: app }, { path: 'notifications', routes: notifications }];
 }

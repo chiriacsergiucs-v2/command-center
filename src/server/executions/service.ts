@@ -4,6 +4,7 @@ import { MAX_MESSAGE_BYTES, SESSION_EXPORT_SCHEMA } from '../../shared/session-e
 import type { AiProvider } from '../ai.js';
 import { callModel, CallFailed, knownModel, preflight, type Effort, type Thinking } from '../anthropic/client.js';
 import { defaultModel, type Usage } from '../anthropic/store.js';
+import { audit } from '../audit.js';
 import { newId, now, type Db } from '../db.js';
 import { AppError, notFound } from '../errors.js';
 import { ingestSession } from '../ingestion/index.js';
@@ -69,14 +70,20 @@ const addMessage = (db: Db, id: string, role: 'user' | 'assistant', content: str
 const history = (db: Db, id: string) => executionMessages(db, id).filter((m) => m.content.trim()).map(({ role, content }) => ({ role, content }));
 
 /** Validates, assembles, preprocesses and checks the budget, then stores a running execution. No model output yet. */
-export async function createExecution(db: Db, ai: AiProvider, raw: ExecutionInput, automated = false): Promise<string> {
+export async function createExecution(
+  db: Db, ai: AiProvider, raw: ExecutionInput, automated = false, sourceSessionId: string | null = null,
+): Promise<string> {
   const input = executionInput.parse(raw);
   const model = input.model ?? defaultModel(db);
   const settings = { model, system: input.system || undefined, maxTokens: input.maxTokens };
   // Fail on a missing key or exhausted budget before doing any work.
   preflight(db, { ...settings, messages: [] });
   await knownModel(db, model);
-  if (input.parentExecutionId) executionRow(db, input.parentExecutionId);
+  // A re-run of an execution about a session is still about that session.
+  if (input.parentExecutionId) {
+    const parent = executionRow(db, input.parentExecutionId) as ExecutionRow & { source_session_id: string | null };
+    sourceSessionId ??= parent.source_session_id;
+  }
 
   let original = input.text ?? '';
   let version: number | null = null;
@@ -92,7 +99,11 @@ export async function createExecution(db: Db, ai: AiProvider, raw: ExecutionInpu
   }
   // Values that carry conversation content must survive the text-rewriting steps untouched.
   if (automated) protectedTexts = [...protectedTexts, ...Object.values(input.variables).filter((v) => original.includes(v))];
-  const processed = await preprocess(db, ai, { text: original, variables: input.variables, pipelineId: input.pipelineId, protectedTexts });
+  const retrievals: { sessionId: string; entry: string }[] = [];
+  const processed = await preprocess(db, ai, {
+    text: original, variables: input.variables, pipelineId: input.pipelineId, protectedTexts,
+    onRetrieved: (sessionId, entry) => retrievals.push({ sessionId, entry }),
+  });
   const failed = processed.log.filter((step) => step.status === 'failed');
   if (failed.length) throw new AppError(422, `Preprocessing failed: ${failed.map((f) => `${f.kind}: ${f.reason}`).join('; ')}`, { log: processed.log });
   if (!processed.processed.trim()) throw new AppError(422, 'The input is empty');
@@ -104,11 +115,17 @@ export async function createExecution(db: Db, ai: AiProvider, raw: ExecutionInpu
     ...(automated ? { automated } : {}),
   };
   db.transaction(() => {
+    // Preprocessing can take long; never store text of a session deleted in the meantime.
+    for (const source of [sourceSessionId, ...retrievals.map((r) => r.sessionId)]) {
+      if (source && !db.prepare('SELECT 1 FROM sessions WHERE id = ?').get(source)) throw new AppError(409, 'A source session was deleted');
+    }
     db.prepare(
-      `INSERT INTO executions (id, prompt_id, prompt_version, parent_execution_id, pipeline_id, model, params_json, original_input, processed_input, transform_log_json, status, started_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?,'running',?)`,
+      `INSERT INTO executions (id, prompt_id, prompt_version, parent_execution_id, pipeline_id, model, params_json, original_input, processed_input, transform_log_json, source_session_id, status, started_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,'running',?)`,
     ).run(id, input.promptId ?? null, version, input.parentExecutionId ?? null, processed.pipelineId, model, JSON.stringify(params), original, processed.processed,
-      JSON.stringify(processed.log), now());
+      JSON.stringify(processed.log), sourceSessionId, now());
+    const retrieval = db.prepare('INSERT INTO execution_retrievals (execution_id, session_id, entry) VALUES (?,?,?)');
+    for (const r of retrievals) retrieval.run(id, r.sessionId, r.entry);
     addMessage(db, id, 'user', processed.processed);
   })();
   return id;
@@ -271,7 +288,8 @@ export function executePromptHandler(db: Db, ai: AiProvider): JobHandler {
           conversation: asData(messages.map((m) => `${m.role}: ${m.content}`).join('\n\n')),
           last_response: asData(messages.findLast((m) => m.role === 'assistant')?.content ?? ''),
         },
-      }, true);
+      }, true, sessionId);
+      audit(db, 'system', 'execution.run', 'execution', id);
     } catch (e) {
       throw new PermanentError(e instanceof Error ? e.message : String(e));
     }

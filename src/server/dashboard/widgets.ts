@@ -3,7 +3,7 @@ import { monthlyLimitUsd } from '../anthropic/store.js';
 
 export const widgetKinds = [
   'collection_summary', 'new_items', 'recent_activity', 'recent_sessions', 'failures',
-  'pending_reviews', 'saved_prompts', 'executions', 'api_usage', 'insights',
+  'pending_reviews', 'saved_prompts', 'executions', 'api_usage', 'insights', 'notifications',
 ] as const;
 export type WidgetKind = (typeof widgetKinds)[number];
 
@@ -23,6 +23,7 @@ export interface Entry {
   at?: string | null;
   review?: { collectionId: string; itemId: string; version: number };
   retryJobId?: string;
+  notificationId?: string;
 }
 
 export interface WidgetData {
@@ -111,7 +112,7 @@ export function widgetData(
     }
     case 'recent_activity': {
       const audit = db.prepare(
-        "SELECT id, at, action, entity_type AS type, entity_id AS entityId FROM audit_log WHERE action NOT LIKE 'auth.%' ORDER BY at DESC, id DESC LIMIT ?",
+        "SELECT id, at, action, entity_type AS type, entity_id AS entityId FROM audit_log WHERE action NOT LIKE 'auth.%' AND action NOT LIKE 'dashboard.%' ORDER BY at DESC, id DESC LIMIT ?",
       ).all(rows) as { id: string; at: string; action: string; type: string | null; entityId: string | null }[];
       const notes = db.prepare('SELECT id, title, body, target_ref AS target, created_at AS at FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT ?')
         .all(userId, rows) as { id: string; title: string; body: string | null; target: string | null; at: string }[];
@@ -123,6 +124,19 @@ export function widgetData(
         }),
       ];
       return { fullHref: '/settings', empty: 'No activity yet.', entries: entries.sort((a, b) => b.at!.localeCompare(a.at!)).slice(0, rows) };
+    }
+    case 'notifications': {
+      const list = db.prepare(
+        'SELECT id, title, body, target_ref AS target, created_at AS at FROM notifications WHERE user_id = ? AND read_at IS NULL ORDER BY created_at DESC, id DESC LIMIT ?',
+      ).all(userId, rows) as { id: string; title: string; body: string | null; target: string | null; at: string }[];
+      const { n } = db.prepare('SELECT COUNT(*) AS n FROM notifications WHERE user_id = ? AND read_at IS NULL').get(userId) as { n: number };
+      return {
+        fullHref: '/', empty: 'No unread notifications.', total: n,
+        entries: list.map((note) => {
+          const [type = null, id = null] = note.target?.split(':') ?? [];
+          return { id: note.id, title: note.title, detail: note.body ?? undefined, href: auditHref(db, type, id), at: note.at, notificationId: note.id };
+        }),
+      };
     }
     case 'recent_sessions': {
       const list = db.prepare(

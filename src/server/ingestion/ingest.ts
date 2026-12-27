@@ -3,7 +3,7 @@ import { audit } from '../audit.js';
 import { newId, now, sha256, type Db } from '../db.js';
 import { AppError } from '../errors.js';
 import { enqueue, type Job } from '../jobs.js';
-import { detachSources, indexSession, removeMessageDocs, setTags } from './store.js';
+import { detachSources, indexSession, removeMessageDocs, setSourceTags } from './store.js';
 
 export interface IngestActor {
   /** Audit actor: user id, 'token:<id>' or 'system'. */
@@ -84,7 +84,11 @@ function apply(db: Db, data: ParsedSessionExport, requestHash: string, actor: In
       | { request_hash: string; response_json: string }
       | undefined;
     if (seen) {
-      if (seen.request_hash !== requestHash) return { status: 409, body: { error: 'Idempotency-Key was already used with a different request' } };
+      if (seen.request_hash !== requestHash) {
+        const result: IngestResult = { status: 409, body: { error: 'Idempotency-Key was already used with a different request' } };
+        recordEvent(db, tokenId, null, requestHash, null, 'conflict', result);
+        return result;
+      }
       return JSON.parse(seen.response_json) as IngestResult;
     }
   }
@@ -204,7 +208,7 @@ function apply(db: Db, data: ParsedSessionExport, requestHash: string, actor: In
   const index = db.prepare("INSERT INTO search_fts (kind, ref_id, title, body) VALUES ('message', ?, '', ?)");
   for (const m of toIndex) index.run(m.id, m.content);
 
-  setTags(db, sessionId, tags);
+  setSourceTags(db, sessionId, tags);
   indexSession(db, sessionId);
 
   const result: IngestResult = { status: 201, body: { session_id: sessionId, revision: input.revision, outcome: 'created', message_count: messages.length } };
