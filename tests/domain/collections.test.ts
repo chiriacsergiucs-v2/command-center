@@ -1,21 +1,41 @@
 import { describe, expect, test } from 'vitest';
-import { testApp } from '../helpers.js';
 import { seedWishlist } from '../../src/server/collections/index.js';
+import { testApp } from '../helpers.js';
 
 type App = Awaited<ReturnType<typeof testApp>>;
 const money = { currencies: ['RON', 'EUR'], defaultCurrency: 'RON' };
 const definition = {
-  slug: 'things', name: 'Things', dedupeKeyFields: ['brand', 'model'],
+  slug: 'things',
+  name: 'Things',
+  dedupeKeyFields: ['brand', 'model'],
   fields: [
-    { key: 'brand', label: 'Brand', type: 'text' }, { key: 'model', label: 'Model', type: 'entity' },
-    { key: 'notes', label: 'Notes', type: 'long_text' }, { key: 'qty', label: 'Qty', type: 'number' },
-    { key: 'price', label: 'Price', type: 'money', options: money }, { key: 'bought', label: 'Bought', type: 'date' },
-    { key: 'link', label: 'Link', type: 'url' }, { key: 'kind', label: 'Kind', type: 'enum', options: { values: ['a', 'b'] } },
-    { key: 'ok', label: 'OK', type: 'boolean' }, { key: 'labels', label: 'Labels', type: 'multi_select', options: { values: ['x', 'y'] } },
+    { key: 'brand', label: 'Brand', type: 'text' },
+    { key: 'model', label: 'Model', type: 'entity' },
+    { key: 'notes', label: 'Notes', type: 'long_text' },
+    { key: 'qty', label: 'Qty', type: 'number' },
+    { key: 'price', label: 'Price', type: 'money', options: money },
+    { key: 'bought', label: 'Bought', type: 'date' },
+    { key: 'link', label: 'Link', type: 'url' },
+    { key: 'kind', label: 'Kind', type: 'enum', options: { values: ['a', 'b'] } },
+    { key: 'ok', label: 'OK', type: 'boolean' },
+    { key: 'labels', label: 'Labels', type: 'multi_select', options: { values: ['x', 'y'] } },
     { key: 'related', label: 'Related', type: 'reference', options: { collection: 'things' } },
-    { key: 'offers', label: 'Offers', type: 'list', options: { fields: [{ key: 'retailer', label: 'R', type: 'text', required: true }, { key: 'price', label: 'P', type: 'money', options: money }] } },
+    {
+      key: 'offers',
+      label: 'Offers',
+      type: 'list',
+      options: {
+        fields: [
+          { key: 'retailer', label: 'R', type: 'text', required: true },
+          { key: 'price', label: 'P', type: 'money', options: money },
+        ],
+      },
+    },
   ],
-  statuses: [{ key: 'open', label: 'Open' }, { key: 'closed', label: 'Closed', isTerminal: true }],
+  statuses: [
+    { key: 'open', label: 'Open' },
+    { key: 'closed', label: 'Closed', isTerminal: true },
+  ],
 };
 const base = '/api/collections/things';
 async function setup() {
@@ -34,8 +54,18 @@ describe('fields and validation (R-5.2)', () => {
     const app = await setup();
     const other = await add(app, 'Other');
     const data = {
-      brand: 'Acme', model: 'M1', notes: 'long', qty: 2, price: { amount: 10 }, bought: '2026-01-02', link: 'https://example.ro/p', kind: 'a', ok: false,
-      labels: ['x'], related: other.id, offers: [{ retailer: 'eMAG', price: { amount: 9, currency: 'eur' } }],
+      brand: 'Acme',
+      model: 'M1',
+      notes: 'long',
+      qty: 2,
+      price: { amount: 10 },
+      bought: '2026-01-02',
+      link: 'https://example.ro/p',
+      kind: 'a',
+      ok: false,
+      labels: ['x'],
+      related: other.id,
+      offers: [{ retailer: 'eMAG', price: { amount: 9, currency: 'eur' } }],
     };
     const item = await add(app, 'Full', data);
     expect(item.data).toEqual({ ...data, price: { amount: 10, currency: 'RON' }, offers: [{ retailer: 'eMAG', price: { amount: 9, currency: 'EUR' } }] });
@@ -43,8 +73,18 @@ describe('fields and validation (R-5.2)', () => {
   });
 
   test.each<[string, unknown]>([
-    ['qty', '2'], ['price', { amount: -1 }], ['price', { amount: 1, currency: 'USD' }], ['bought', 'yesterday'], ['link', 'javascript:alert(1)'],
-    ['kind', 'z'], ['ok', 'yes'], ['labels', ['z']], ['related', 'nope'], ['offers', [{ price: { amount: 1 } }]], ['offers', [{ retailer: 'r', extra: 1 }]], ['unknown', 'v'],
+    ['qty', '2'],
+    ['price', { amount: -1 }],
+    ['price', { amount: 1, currency: 'USD' }],
+    ['bought', 'yesterday'],
+    ['link', 'javascript:alert(1)'],
+    ['kind', 'z'],
+    ['ok', 'yes'],
+    ['labels', ['z']],
+    ['related', 'nope'],
+    ['offers', [{ price: { amount: 1 } }]],
+    ['offers', [{ retailer: 'r', extra: 1 }]],
+    ['unknown', 'v'],
   ])('rejects %s = %j', async (key, value) => {
     const app = await setup();
     const res = await app.call(`${base}/items`, 'POST', { title: 't', data: { [key]: value } });
@@ -77,7 +117,10 @@ describe('editing, history, duplicates, export', () => {
     expect(stale.status).toBe(409);
     expect(stale.body.details.current).toMatchObject({ version: 2, data: { qty: 2 } });
     const { revisions } = (await app.call(`${base}/items/${item.id}`)).body;
-    expect(revisions.map((r: any) => [r.version, r.snapshot.data.qty, r.snapshot.status])).toEqual([[2, 2, 'closed'], [1, 1, 'open']]);
+    expect(revisions.map((r: any) => [r.version, r.snapshot.data.qty, r.snapshot.status])).toEqual([
+      [2, 2, 'closed'],
+      [1, 1, 'open'],
+    ]);
     expect(revisions[0].actor).toMatch(/^user:/);
   });
 
@@ -91,10 +134,12 @@ describe('editing, history, duplicates, export', () => {
     expect(groups.map((g: any) => g.items.length)).toEqual([2, 2]);
     expect(groups[0].reason).toBe('key');
     app.db.prepare("INSERT OR IGNORE INTO sources (id, slug, label, created_at) VALUES ('src','src','src','2026-01-01')").run();
-    app.db.prepare(
-      `INSERT INTO sessions (id, source_id, external_id, status, started_at, current_revision, current_hash, created_at, updated_at)
+    app.db
+      .prepare(
+        `INSERT INTO sessions (id, source_id, external_id, status, started_at, current_revision, current_hash, created_at, updated_at)
        VALUES ('sess','src','x','active','2026-01-01',1,'h','2026-01-01','2026-01-01')`,
-    ).run();
+      )
+      .run();
     app.db.prepare("INSERT INTO item_sources (id, item_id, session_id, role, created_at) VALUES ('is1', ?, 'sess', 'origin', '2026-01-01')").run(b.id);
     const merged = await app.call(`${base}/items/${a.id}/merge`, 'POST', { loserId: b.id, version: a.version });
     expect(merged.body.data).toMatchObject({ brand: 'Acme', qty: 4, labels: ['x', 'y'] });
@@ -158,7 +203,25 @@ describe('wishlist (R-5.12)', () => {
     seedWishlist(app.db);
     expect((await list(app)).map((c) => c.slug)).toEqual(['wishlist']);
     const wishlist = (await app.call('/api/collections/wishlist')).body;
-    expect(wishlist.fields.map((f: any) => f.key)).toEqual(expect.arrayContaining(['product_name', 'category', 'brand', 'model', 'price', 'retailer', 'product_link', 'offers', 'alternatives', 'advantages', 'disadvantages', 'purchase_considerations', 'research_date', 'conversation_reference', 'romania_relevant']));
+    expect(wishlist.fields.map((f: any) => f.key)).toEqual(
+      expect.arrayContaining([
+        'product_name',
+        'category',
+        'brand',
+        'model',
+        'price',
+        'retailer',
+        'product_link',
+        'offers',
+        'alternatives',
+        'advantages',
+        'disadvantages',
+        'purchase_considerations',
+        'research_date',
+        'conversation_reference',
+        'romania_relevant',
+      ]),
+    );
     expect(wishlist.dedupeKeyFields).toEqual(['brand', 'model']);
     const rules = (await app.call('/api/rules')).body.rules;
     expect(rules).toHaveLength(1);

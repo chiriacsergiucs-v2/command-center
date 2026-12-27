@@ -1,7 +1,7 @@
-import { collectionSchema, type CollectionInput } from '../../shared/collections.js';
+import { type CollectionInput, collectionSchema } from '../../shared/collections.js';
 import { ruleSchema } from '../../shared/rules.js';
 import { audit } from '../audit.js';
-import { now, type Db } from '../db.js';
+import { type Db, now } from '../db.js';
 import { notFound } from '../errors.js';
 import { createRule } from '../rules/store.js';
 import { createCollection } from './service.js';
@@ -55,7 +55,13 @@ const wishlist: Template = {
       field('conversation_reference', 'Original conversation', 'text'),
       field('romania_relevant', 'Relevant to Romania', 'boolean'),
     ],
-    statuses: [status('researching', 'Researching'), status('considering', 'Considering'), status('to_buy', 'To buy'), status('purchased', 'Purchased', true), status('rejected', 'Not buying', true)],
+    statuses: [
+      status('researching', 'Researching'),
+      status('considering', 'Considering'),
+      status('to_buy', 'To buy'),
+      status('purchased', 'Purchased', true),
+      status('rejected', 'Not buying', true),
+    ],
   },
   rules: (slug, name) => [
     {
@@ -69,7 +75,13 @@ const wishlist: Template = {
       },
       actions: [
         { kind: 'extract_entities', mode: 'ai', entityKinds: ['product', 'organisation'] },
-        { kind: 'add_item', mode: 'ai', collection: slug, title: '{{title}}', values: { research_date: '{{date}}', conversation_reference: '{{session_ref}}' } },
+        {
+          kind: 'add_item',
+          mode: 'ai',
+          collection: slug,
+          title: '{{title}}',
+          values: { research_date: '{{date}}', conversation_reference: '{{session_ref}}' },
+        },
       ],
     },
   ],

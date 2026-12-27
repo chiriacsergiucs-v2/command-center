@@ -1,14 +1,30 @@
 // Types and constants shared by the Prompt Studio server and the web app. Browser-safe.
 
 export const SNIPPET_KINDS = [
-  'objective', 'role', 'instruction', 'constraint', 'quality_gate', 'execution_flow',
-  'loop_callback', 'output_contract', 'validation_rule', 'reporting_requirement',
+  'objective',
+  'role',
+  'instruction',
+  'constraint',
+  'quality_gate',
+  'execution_flow',
+  'loop_callback',
+  'output_contract',
+  'validation_rule',
+  'reporting_requirement',
 ] as const;
 export type SnippetKind = (typeof SNIPPET_KINDS)[number];
 
 export const PRE_STEP_KINDS = [
-  'inject_context', 'apply_snippet', 'resolve_variables', 'retrieve_sessions', 'retrieve_collection',
-  'enforce_mandatory', 'optimise_structure', 'remove_redundant', 'validate_completeness', 'project_rules',
+  'inject_context',
+  'apply_snippet',
+  'resolve_variables',
+  'retrieve_sessions',
+  'retrieve_collection',
+  'enforce_mandatory',
+  'optimise_structure',
+  'remove_redundant',
+  'validate_completeness',
+  'project_rules',
 ] as const;
 export type PreStepKind = (typeof PRE_STEP_KINDS)[number];
 /** Step kinds that may be switched to AI assistance. */
@@ -33,12 +49,23 @@ export interface Component {
   children?: Component[];
 }
 
-export interface Variable { name: string; default?: string; description?: string }
+export interface Variable {
+  name: string;
+  default?: string;
+  description?: string;
+}
 
 /** Offsets are JavaScript string indices into the version body; `end` is exclusive. */
-export interface ProtectedSpan { start: number; end: number; reason?: string }
+export interface ProtectedSpan {
+  start: number;
+  end: number;
+  reason?: string;
+}
 
-export interface DiffPart { type: 'same' | 'added' | 'removed'; value: string }
+export interface DiffPart {
+  type: 'same' | 'added' | 'removed';
+  value: string;
+}
 
 export interface StepLog {
   stepId: string;
@@ -53,4 +80,9 @@ export interface StepLog {
   diff: DiffPart[];
 }
 
-export interface PreprocessResult { pipelineId: string | null; original: string; processed: string; log: StepLog[] }
+export interface PreprocessResult {
+  pipelineId: string | null;
+  original: string;
+  processed: string;
+  log: StepLog[];
+}

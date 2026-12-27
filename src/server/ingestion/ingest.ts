@@ -1,6 +1,6 @@
-import { canonicalJson, sessionExportSchema, type ParsedSessionExport } from '../../shared/session-export.js';
+import { canonicalJson, type ParsedSessionExport, sessionExportSchema } from '../../shared/session-export.js';
 import { audit } from '../audit.js';
-import { newId, now, sha256, type Db } from '../db.js';
+import { type Db, newId, now, sha256 } from '../db.js';
 import { AppError } from '../errors.js';
 import { enqueue, type Job } from '../jobs.js';
 import { detachSources, indexSession, removeMessageDocs, setSourceTags } from './store.js';
@@ -52,7 +52,14 @@ export function recordEvent(
   response: unknown,
 ): void {
   db.prepare('INSERT INTO ingest_events (id, token_id, idempotency_key, request_hash, session_id, outcome, response_json, at) VALUES (?,?,?,?,?,?,?,?)').run(
-    newId(), tokenId, key, requestHash, sessionId, outcome, JSON.stringify(response), now(),
+    newId(),
+    tokenId,
+    key,
+    requestHash,
+    sessionId,
+    outcome,
+    JSON.stringify(response),
+    now(),
   );
 }
 
@@ -71,7 +78,10 @@ function sourceIdFor(db: Db, data: ParsedSessionExport, actor: IngestActor): str
     return actor.token.sourceId;
   }
   db.prepare('INSERT OR IGNORE INTO sources (id, slug, label, created_at) VALUES (?,?,?,?)').run(
-    newId(), data.source.id, data.source.label || data.source.id, now(),
+    newId(),
+    data.source.id,
+    data.source.label || data.source.id,
+    now(),
   );
   return (db.prepare('SELECT id FROM sources WHERE slug = ?').get(data.source.id) as { id: string }).id;
 }
@@ -95,9 +105,9 @@ function apply(db: Db, data: ParsedSessionExport, requestHash: string, actor: In
 
   const sourceId = sourceIdFor(db, data, actor);
   const input = data.session;
-  const existing = db.prepare('SELECT id, current_revision, current_hash FROM sessions WHERE source_id = ? AND external_id = ?').get(sourceId, input.external_id) as
-    | SessionRow
-    | undefined;
+  const existing = db
+    .prepare('SELECT id, current_revision, current_hash FROM sessions WHERE source_id = ? AND external_id = ?')
+    .get(sourceId, input.external_id) as SessionRow | undefined;
   const current = existing?.current_revision ?? 0;
 
   // Failed outcomes are stored without the idempotency key, so a corrected retry is not blocked.
@@ -130,7 +140,8 @@ function apply(db: Db, data: ParsedSessionExport, requestHash: string, actor: In
   }
   for (const m of incoming) merged.set(m.index, m);
   const messages = [...merged.values()].sort((a, b) => a.index - b.index);
-  if (messages.some((m, i) => m.index !== i)) return refuse('rejected', 'Patch leaves a gap in message indexes; resend a full snapshot', { expected_revision: current });
+  if (messages.some((m, i) => m.index !== i))
+    return refuse('rejected', 'Patch leaves a gap in message indexes; resend a full snapshot', { expected_revision: current });
 
   const tags = [...new Set(input.tags)].sort();
   const state = {
@@ -157,8 +168,18 @@ function apply(db: Db, data: ParsedSessionExport, requestHash: string, actor: In
   const sessionId = existing?.id ?? newId();
   const at = now();
   const columns = [
-    state.status, state.title, linkId(db, 'project', state.project), linkId(db, 'repo', state.repo), linkId(db, 'workspace', state.workspace),
-    state.model, state.client_version, state.started_at, state.ended_at, input.revision, hash, at,
+    state.status,
+    state.title,
+    linkId(db, 'project', state.project),
+    linkId(db, 'repo', state.repo),
+    linkId(db, 'workspace', state.workspace),
+    state.model,
+    state.client_version,
+    state.started_at,
+    state.ended_at,
+    input.revision,
+    hash,
+    at,
   ];
   if (existing) {
     db.prepare(
@@ -175,7 +196,13 @@ function apply(db: Db, data: ParsedSessionExport, requestHash: string, actor: In
 
   const revisionId = newId();
   db.prepare('INSERT INTO session_revisions (id, session_id, revision, content_hash, mode, message_count, ingested_at) VALUES (?,?,?,?,?,?,?)').run(
-    revisionId, sessionId, input.revision, hash, data.mode, messages.length, at,
+    revisionId,
+    sessionId,
+    input.revision,
+    hash,
+    data.mode,
+    messages.length,
+    at,
   );
 
   const removed = stored.filter((m) => m.index >= messages.length).map((m) => m.id);

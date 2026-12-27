@@ -1,10 +1,8 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { AiBlocked, type AiRequest } from '../ai.js';
-import { newId, now, sha256, type Db } from '../db.js';
+import { type Db, newId, now, sha256 } from '../db.js';
 import { AppError } from '../errors.js';
-import {
-  costMicros, getSetting, monthlyLimitUsd, priceFor, prices, readApiKey, setSetting, spentThisMonthMicros, tokenCap, type Usage,
-} from './store.js';
+import { costMicros, getSetting, monthlyLimitUsd, priceFor, prices, readApiKey, setSetting, spentThisMonthMicros, tokenCap, type Usage } from './store.js';
 
 export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 export type Thinking = 'default' | 'adaptive' | 'summarized';
@@ -34,7 +32,12 @@ export interface ModelResult {
 
 /** A failed call still carries what it cost, so callers can account for it. */
 export class CallFailed extends AppError {
-  constructor(status: 422 | 502, message: string, readonly usage: Usage, readonly costUsdMicros: number) {
+  constructor(
+    status: 422 | 502,
+    message: string,
+    readonly usage: Usage,
+    readonly costUsdMicros: number,
+  ) {
     super(status, message);
   }
 }
@@ -46,8 +49,20 @@ function client(apiKey: string, options: { maxRetries?: number; timeout?: number
 
 // ---------- models (E11): cached for 24 hours ----------
 
-export interface Model { id: string; name: string; maxTokens: number | null; effort: boolean; adaptiveThinking: boolean; temperature: boolean }
-export interface ModelList { models: Model[]; source: 'api' | 'price_table'; fetchedAt: string | null; error: string | null }
+export interface Model {
+  id: string;
+  name: string;
+  maxTokens: number | null;
+  effort: boolean;
+  adaptiveThinking: boolean;
+  temperature: boolean;
+}
+export interface ModelList {
+  models: Model[];
+  source: 'api' | 'price_table';
+  fetchedAt: string | null;
+  error: string | null;
+}
 
 const CACHE_MS = 24 * 3600 * 1000;
 const RETRY_AFTER_FAILURE_MS = 60_000;
@@ -55,9 +70,20 @@ const failures = new WeakMap<Db, { at: number; error: string }>();
 
 export const acceptsTemperature = (model: string): boolean => /^claude-(haiku-4-5|sonnet-4-[56]|opus-4-[156])(?!\d)/.test(model);
 const guessModern = (id: string) => !/(haiku-4|sonnet-4-5|opus-4-1|claude-3)/.test(id);
-const plainModel = (id: string): Model => ({ id, name: id, maxTokens: null, effort: guessModern(id), adaptiveThinking: guessModern(id), temperature: acceptsTemperature(id) });
+const plainModel = (id: string): Model => ({
+  id,
+  name: id,
+  maxTokens: null,
+  effort: guessModern(id),
+  adaptiveThinking: guessModern(id),
+  temperature: acceptsTemperature(id),
+});
 
-interface Cache { fetchedAt: string; keyHash: string; models: Model[] }
+interface Cache {
+  fetchedAt: string;
+  keyHash: string;
+  models: Model[];
+}
 
 const readCache = (db: Db): Cache | null => {
   const raw = getSetting(db, 'models_cache');
@@ -181,7 +207,12 @@ export async function callModel(db: Db, call: ModelCall): Promise<ModelResult> {
   const usage: Usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
   let streamed = 0;
   let cost = 0;
-  const take = (u: { input_tokens?: number | null; output_tokens?: number | null; cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null }) => {
+  const take = (u: {
+    input_tokens?: number | null;
+    output_tokens?: number | null;
+    cache_read_input_tokens?: number | null;
+    cache_creation_input_tokens?: number | null;
+  }) => {
     usage.input = u.input_tokens ?? usage.input;
     usage.output = u.output_tokens ?? usage.output;
     usage.cacheRead = u.cache_read_input_tokens ?? usage.cacheRead;

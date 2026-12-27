@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { api, ApiError } from '../../api';
+import { type ReactNode, useCallback, useEffect, useState } from 'react';
+import { ApiError, api } from '../../api';
 
 export const errorText = (e: unknown): string => (e instanceof Error ? e.message : 'Something went wrong');
 
@@ -7,6 +7,7 @@ export const errorText = (e: unknown): string => (e instanceof Error ? e.message
 export function useLoad<T>(url: string | null) {
   const [state, setState] = useState<{ url: string | null; data: T | null; error: string }>({ url: null, data: null, error: '' });
   const [tick, setTick] = useState(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: tick is not read; changing it is how reload() refetches
   useEffect(() => {
     if (url === null) return;
     let live = true;
@@ -14,7 +15,9 @@ export function useLoad<T>(url: string | null) {
       (data) => live && setState({ url, data, error: '' }),
       (e) => live && setState({ url, data: null, error: errorText(e) }),
     );
-    return () => { live = false; };
+    return () => {
+      live = false;
+    };
   }, [url, tick]);
   const reload = useCallback(() => setTick((t) => t + 1), []);
   return { data: state.url === url ? state.data : null, error: state.url === url ? state.error : '', reload };
@@ -31,7 +34,9 @@ export async function send<T>(path: string, method: string, body: unknown): Prom
   const data = (await response.json().catch(() => ({}))) as { error?: string; details?: unknown };
   if (!response.ok) {
     const details = Array.isArray(data.details)
-      ? data.details.map((d: unknown) => (typeof d === 'string' ? d : `${(d as { path?: unknown[] }).path?.join('.') ?? ''}: ${(d as { message?: string }).message ?? ''}`))
+      ? data.details.map((d: unknown) =>
+          typeof d === 'string' ? d : `${(d as { path?: unknown[] }).path?.join('.') ?? ''}: ${(d as { message?: string }).message ?? ''}`,
+        )
       : [];
     throw new ApiError(response.status, [data.error ?? `Request failed (${response.status})`, ...details].join('\n'));
   }
@@ -43,7 +48,14 @@ export function ErrorNote({ error, onRetry }: { error: string; onRetry?: () => v
   return (
     <div className="error note" role="alert">
       {error}
-      {onRetry && <> <button type="button" onClick={onRetry}>Retry</button></>}
+      {onRetry && (
+        <>
+          {' '}
+          <button type="button" onClick={onRetry}>
+            Retry
+          </button>
+        </>
+      )}
     </div>
   );
 }
@@ -55,13 +67,42 @@ export function Loadable<T>({ load, children }: { load: { data: T | null; error:
 }
 
 /** Two-step inline confirmation instead of a browser dialog. */
-export function ConfirmButton({ label, confirmLabel, onConfirm, disabled }: { label: string; confirmLabel: string; onConfirm: () => void; disabled?: boolean }) {
+export function ConfirmButton({
+  label,
+  confirmLabel,
+  onConfirm,
+  disabled,
+}: {
+  label: string;
+  confirmLabel: string;
+  onConfirm: () => void;
+  disabled?: boolean;
+}) {
   const [asking, setAsking] = useState(false);
-  if (!asking) return <button type="button" disabled={disabled} onClick={() => setAsking(true)}>{label}</button>;
+  if (!asking)
+    return (
+      <button type="button" disabled={disabled} onClick={() => setAsking(true)}>
+        {label}
+      </button>
+    );
   return (
+    // biome-ignore lint/a11y/useSemanticElements: an inline confirmation group, not a set of form fields, so <fieldset> does not fit
     <span className="confirm" role="group" aria-label={confirmLabel}>
-      <button type="button" className="danger" autoFocus onClick={() => { setAsking(false); onConfirm(); }}>{confirmLabel}</button>
-      <button type="button" onClick={() => setAsking(false)}>Cancel</button>
+      <button
+        type="button"
+        className="danger"
+        // biome-ignore lint/a11y/noAutofocus: focus moves to the confirmation the user just asked for
+        autoFocus
+        onClick={() => {
+          setAsking(false);
+          onConfirm();
+        }}
+      >
+        {confirmLabel}
+      </button>
+      <button type="button" onClick={() => setAsking(false)}>
+        Cancel
+      </button>
     </span>
   );
 }
@@ -70,7 +111,8 @@ export function AiNotice({ available }: { available: boolean | undefined }) {
   if (available !== false) return null;
   return (
     <p className="ai-notice" role="status">
-      <strong>AI is not available</strong> (no API key). Deterministic work runs normally; anything that needs a model is recorded as waiting and is not guessed.
+      <strong>AI is not available</strong> (no API key). Deterministic work runs normally; anything that needs a model is recorded as waiting and is not
+      guessed.
     </p>
   );
 }

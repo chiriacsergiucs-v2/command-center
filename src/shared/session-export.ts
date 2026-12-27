@@ -6,10 +6,19 @@ export const MAX_MESSAGES_PER_REQUEST = 2000;
 export const MAX_MESSAGE_BYTES = 200 * 1024;
 
 const utc = z.iso.datetime();
-const optionalText = (max: number) => z.string().max(max).nullish().transform((v) => v?.trim() || null);
+const optionalText = (max: number) =>
+  z
+    .string()
+    .max(max)
+    .nullish()
+    .transform((v) => v?.trim() || null);
 export const tagSchema = z.string().trim().min(1).max(60);
 export const tagsSchema = z.array(tagSchema).max(50);
-export const sourceSlugSchema = z.string().min(1).max(100).regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/);
+export const sourceSlugSchema = z
+  .string()
+  .min(1)
+  .max(100)
+  .regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/);
 
 export const exportMessageSchema = z.object({
   index: z.int().min(0),
@@ -45,7 +54,10 @@ export const sessionExportSchema = z
     messages: z.array(exportMessageSchema).max(MAX_MESSAGES_PER_REQUEST),
     mode: z.enum(['full', 'patch']),
     base_revision: z.int().min(1).nullish(),
-    content_hash: z.string().regex(/^[0-9a-f]{64}$/).nullish(),
+    content_hash: z
+      .string()
+      .regex(/^[0-9a-f]{64}$/)
+      .nullish(),
   })
   .superRefine((value, ctx) => {
     const issue = (path: (string | number)[], message: string) => ctx.addIssue({ code: 'custom', path, message });

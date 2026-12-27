@@ -5,7 +5,7 @@ import { fakeAnthropic, type MessageBody } from './fake-anthropic.js';
 export const KEY = 'sk-ant-test-0123456789abcdefSECRET';
 
 /** Starts the fake API for one test file. */
-export async function useFake() {
+export async function startFake() {
   const fake = await fakeAnthropic();
   process.env.ANTHROPIC_BASE_URL = fake.url;
   beforeEach(() => fake.reset());
@@ -23,10 +23,17 @@ export async function app(options: { key?: boolean } = {}) {
   /** POSTs to an execution stream and returns the parsed server-sent events. */
   async function stream(path: string, body: unknown) {
     const res = await t.call(path, 'POST', body);
-    const events = res.text.split('\n\n').filter(Boolean).map((block) => {
-      const field = (name: string) => block.split('\n').find((l) => l.startsWith(`${name}: `))?.slice(name.length + 2) ?? '';
-      return { event: field('event'), data: JSON.parse(field('data') || 'null') as any };
-    });
+    const events = res.text
+      .split('\n\n')
+      .filter(Boolean)
+      .map((block) => {
+        const field = (name: string) =>
+          block
+            .split('\n')
+            .find((l) => l.startsWith(`${name}: `))
+            ?.slice(name.length + 2) ?? '';
+        return { event: field('event'), data: JSON.parse(field('data') || 'null') as any };
+      });
     return { status: res.status, body: res.body as any, events, execution: events.find((e) => e.event === 'done')?.data.execution };
   }
 
@@ -60,4 +67,8 @@ export async function disableSeededRules(call: (path: string, method?: string, b
   for (const rule of (await call('/api/rules')).body.rules) await call(`/api/rules/${rule.id}/enabled`, 'PATCH', { enabled: false });
 }
 
-export const userText = (body: MessageBody) => body.messages.filter((m) => m.role === 'user').map((m) => m.content).join('\n');
+export const userText = (body: MessageBody) =>
+  body.messages
+    .filter((m) => m.role === 'user')
+    .map((m) => m.content)
+    .join('\n');

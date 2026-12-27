@@ -1,23 +1,34 @@
 import { anthropicAi } from './anthropic/provider.js';
 import { anthropicModules } from './anthropic/routes.js';
+import { createApp } from './app.js';
+import { collectionModules, seedWishlist } from './collections/index.js';
+import { dashboardModules } from './dashboard/index.js';
+import { dataModules } from './data/index.js';
+import type { Db } from './db.js';
 import { executionModules } from './executions/routes.js';
 import { executePromptHandler } from './executions/service.js';
-import { pipelineHandler, postprocessingModules, triggerPipelines } from './postprocessing/index.js';
-import { createApp } from './app.js';
-import { dataModules } from './data/index.js';
-import { collectionModules, seedWishlist } from './collections/index.js';
 import { ingestionModules } from './ingestion/index.js';
-import type { Db } from './db.js';
-import { dashboardModules } from './dashboard/index.js';
 import { insightModules } from './insights/index.js';
 import { createWorker } from './jobs.js';
+import { pipelineHandler, postprocessingModules, triggerPipelines } from './postprocessing/index.js';
 import { promptModules } from './prompts/index.js';
 import { ruleJobHandlers, ruleModules } from './rules/index.js';
 
 /** Wires every module over one database. Used by the entry point and by the tests. */
 export function buildServer(db: Db) {
   const ai = anthropicAi(db);
-  const modules = [...ingestionModules(db), ...collectionModules(db, ai), ...ruleModules(db, ai), ...promptModules(db, ai), ...dataModules(db), ...dashboardModules(db), ...insightModules(db, ai), ...anthropicModules(db), ...executionModules(db, ai), ...postprocessingModules(db)];
+  const modules = [
+    ...ingestionModules(db),
+    ...collectionModules(db, ai),
+    ...ruleModules(db, ai),
+    ...promptModules(db, ai),
+    ...dataModules(db),
+    ...dashboardModules(db),
+    ...insightModules(db, ai),
+    ...anthropicModules(db),
+    ...executionModules(db, ai),
+    ...postprocessingModules(db),
+  ];
   const app = createApp(db, modules, (userId) => seedWishlist(db, userId));
   const rules = ruleJobHandlers(db, ai);
   const worker = createWorker(db, {

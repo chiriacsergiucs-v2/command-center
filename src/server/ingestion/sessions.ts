@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { tagsSchema } from '../../shared/session-export.js';
 import { audit } from '../audit.js';
 import type { AuthEnv } from '../auth.js';
-import { now, type Db } from '../db.js';
+import { type Db, now } from '../db.js';
 import { AppError, notFound } from '../errors.js';
 import { ftsQuery } from '../search.js';
 import { deleteSession, indexSession, sessionTags, setTags } from './store.js';
@@ -96,9 +96,9 @@ export function sessionRoutes(db: Db) {
   });
 
   const existing = (list: string[]) =>
-    (db.prepare('SELECT id FROM sessions WHERE deleted_at IS NULL AND id IN (SELECT value FROM json_each(?))').all(JSON.stringify(list)) as { id: string }[]).map(
-      (r) => r.id,
-    );
+    (
+      db.prepare('SELECT id FROM sessions WHERE deleted_at IS NULL AND id IN (SELECT value FROM json_each(?))').all(JSON.stringify(list)) as { id: string }[]
+    ).map((r) => r.id);
 
   /** Adds tags to every selected session; all or nothing. */
   app.post('/bulk-tags', async (c) => {

@@ -25,8 +25,8 @@ Done when: master prompt section 14 works, verified by the last step's tests.
 | T4 | Prompt Studio: library, versions, protection, snippets, composer, preprocessing | T1 | verified |
 | T5 | Web screens for T2-T4 and dashboard | T2 T3 T4 | verified |
 | T6 | Cross-session intelligence, backup/restore, export/delete, Docker, API docs | T5 | verified |
-| T7 | API key, Anthropic execution, AI actions, postprocessing, spend caps | T6 | working |
-| T8 | All tests, fixes, final verification | T7 | todo |
+| T7 | API key, Anthropic execution, AI actions, postprocessing, spend caps | T6 | verified |
+| T8 | All tests, fixes, final verification | T7 | verified |
 
 ## Log
 - T1 verified: typecheck, build, one boot (healthz 200). Written inline.
@@ -36,3 +36,6 @@ Done when: master prompt section 14 works, verified by the last step's tests.
 - debt for T6: session bulk actions, re-run rules, extracted items on a session; settings data/account/audit sections.
 - debt: inline table cell editing and column resize; drag between composer groups; semantic result cache (E7); collection status transitions.
 - T6 verified: typecheck, build, pages render. Claude Code push script verified by its worker against the built server. Docker build and CLI restore not yet run (T8).
+- T7 verified: live model paths against the fake API only.
+- T8 verified: 194 tests, browser run at 1280 and 360 px, image build and backup/restore inside the container. Final review found 8 blocking defects; all fixed with tests (not re-reviewed).
+- debt: never run against the live Anthropic API; inline cell editing and column resize; drag between composer groups; semantic result cache (E7); status transitions; executions that only retrieved a deleted session keep their output; a hand-edited title or dedupe field can yield a second item on reprocess; web bundle over 500 kB.

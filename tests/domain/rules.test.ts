@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
-import { testApp } from '../helpers.js';
 import { regexTest } from '../../src/server/rules/context.js';
-import { evaluate, ruleSchema, type Condition, type EvalContext, type Target } from '../../src/shared/rules.js';
+import { type Condition, type EvalContext, evaluate, ruleSchema, type Target } from '../../src/shared/rules.js';
+import { testApp } from '../helpers.js';
 
 type App = Awaited<ReturnType<typeof testApp>>;
 
@@ -19,7 +19,13 @@ const NOW = Date.parse('2026-01-20T00:00:00Z');
 const run = (c: Condition) => evaluate(c, ctx, { regexTest, now: NOW }).result;
 const prompt: Target = { kind: 'prompt' };
 const meta = (key: 'title' | 'message_count' | 'started_at' | 'ended_at'): Target => ({ kind: 'metadata', key });
-const text = (operator: any, value: string, target: Target = prompt, caseSensitive?: boolean): Condition => ({ type: 'text', target, operator, value, caseSensitive });
+const text = (operator: any, value: string, target: Target = prompt, caseSensitive?: boolean): Condition => ({
+  type: 'text',
+  target,
+  operator,
+  value,
+  caseSensitive,
+});
 const num = (operator: any, value: number, target = meta('message_count')): Condition => ({ type: 'number', target, operator, value });
 
 describe('condition operators (R-4.3)', () => {
@@ -104,9 +110,17 @@ const makeRule = async (app: App, actions: object[], extra: object = {}) => {
 };
 async function makeCollection(app: App) {
   const res = await app.call('/api/collections', 'POST', {
-    slug: 'notes', name: 'Notes', dedupeKeyFields: ['topic'],
-    fields: [{ key: 'topic', label: 'Topic', type: 'text' }, { key: 'ref', label: 'Ref', type: 'text' }],
-    statuses: [{ key: 'new', label: 'New' }, { key: 'done', label: 'Done' }],
+    slug: 'notes',
+    name: 'Notes',
+    dedupeKeyFields: ['topic'],
+    fields: [
+      { key: 'topic', label: 'Topic', type: 'text' },
+      { key: 'ref', label: 'Ref', type: 'text' },
+    ],
+    statuses: [
+      { key: 'new', label: 'New' },
+      { key: 'done', label: 'Done' },
+    ],
   });
   expect(res.status).toBe(201);
   return res.body;
@@ -125,7 +139,9 @@ describe('rule engine', () => {
       method: 'POST',
       headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
       body: JSON.stringify({
-        schema: 'session-export/v1', source: { id: 'cli' }, mode: 'full',
+        schema: 'session-export/v1',
+        source: { id: 'cli' },
+        mode: 'full',
         session: { external_id: 'e2e', revision: 1, status: 'active', started_at: '2026-01-15T10:00:00Z' },
         messages: [{ index: 0, role: 'user', content: 'Which laptop should I buy?' }],
       }),
@@ -197,7 +213,11 @@ describe('rule engine', () => {
     });
     expect(res.body).toMatchObject({ matched: true, inScope: true });
     expect(res.body.trace.result).toBe(true);
-    expect(res.body.plannedActions.map((a: any) => [a.kind, a.usesAi, a.blocked !== null])).toEqual([['add_item', false, false], ['notify', false, false], ['summarize', true, true]]);
+    expect(res.body.plannedActions.map((a: any) => [a.kind, a.usesAi, a.blocked !== null])).toEqual([
+      ['add_item', false, false],
+      ['notify', false, false],
+      ['summarize', true, true],
+    ]);
     expect(tables.map((t) => count(app, t))).toEqual(before);
   });
 
@@ -230,7 +250,12 @@ describe('rule engine', () => {
     await app.drain();
     const all = [...(await runs(app, a.id)), ...(await runs(app, b.id))];
     expect(all).toHaveLength(3);
-    expect(all.filter((r) => r.status === 'failed').map((r) => r.error).join()).toMatch(/recursion guard/);
+    expect(
+      all
+        .filter((r) => r.status === 'failed')
+        .map((r) => r.error)
+        .join(),
+    ).toMatch(/recursion guard/);
     expect(count(app, 'jobs')).toBeLessThan(10);
   });
 
@@ -240,7 +265,10 @@ describe('rule engine', () => {
     await app.drain();
     let next = (await makeRule(app, [{ kind: 'notify', title: 'last' }])).id;
     const chain = [next];
-    for (let i = 0; i < 4; i++) chain.unshift((next = (await makeRule(app, [{ kind: 'trigger_rule', ruleId: next }])).id));
+    for (let i = 0; i < 4; i++) {
+      next = (await makeRule(app, [{ kind: 'trigger_rule', ruleId: next }])).id;
+      chain.unshift(next);
+    }
     await app.call(`/api/rules/${chain[0]}/reprocess`, 'POST', {});
     await app.drain();
     const last = await runs(app, chain[4]!);
@@ -258,9 +286,16 @@ describe('rule engine', () => {
     await app.drain();
     await app.call('/api/collections/notes/items', 'POST', { title: 'Unrelated', data: { topic: 'other' } });
     await app.call(`/api/rules/${first.id}`, 'DELETE');
-    const second = await makeRule(app, [{ kind: 'update_item', collection: 'notes', status: 'done' }, { kind: 'categorize', categories: ['laptop', 'phone'] }], {
-      condition: { type: 'text', target: { kind: 'field', collection: 'notes', field: 'topic' }, operator: 'equals', value: 'laptops' },
-    });
+    const second = await makeRule(
+      app,
+      [
+        { kind: 'update_item', collection: 'notes', status: 'done' },
+        { kind: 'categorize', categories: ['laptop', 'phone'] },
+      ],
+      {
+        condition: { type: 'text', target: { kind: 'field', collection: 'notes', field: 'topic' }, operator: 'equals', value: 'laptops' },
+      },
+    );
     await app.call(`/api/rules/${second.id}/reprocess`, 'POST', { filter: { sessionIds: [sessionId] } });
     await app.drain();
     const { items } = (await app.call('/api/collections/notes/items')).body;
@@ -272,7 +307,9 @@ describe('rule engine', () => {
     const app = await testApp();
     await makeCollection(app);
     const mixed = await makeRule(app, [addNote, { kind: 'summarize', mode: 'ai' }]);
-    const semantic = await makeRule(app, [{ kind: 'notify', title: 'x' }], { condition: { type: 'semantic', target: { kind: 'conversation' }, prompt: 'shopping?' } });
+    const semantic = await makeRule(app, [{ kind: 'notify', title: 'x' }], {
+      condition: { type: 'semantic', target: { kind: 'conversation' }, prompt: 'shopping?' },
+    });
     const shortcut = await makeRule(app, [{ kind: 'notify', title: 'y' }], {
       condition: { type: 'or', children: [{ type: 'semantic', target: { kind: 'conversation' }, prompt: 'p' }, always] },
     });

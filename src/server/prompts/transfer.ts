@@ -1,25 +1,46 @@
 import { z } from 'zod';
 import type { Component, ProtectedSpan } from '../../shared/prompts.js';
 import { audit } from '../audit.js';
-import { newId, now, type Db } from '../db.js';
+import { type Db, newId, now } from '../db.js';
 import { AppError } from '../errors.js';
 import * as s from './schemas.js';
 import { createSnippet } from './snippets.js';
 import { normaliseSpans } from './spans.js';
-import { flatten, getVersion, indexPrompt, insertVersionRow, library, promptRow, promptTags, setTags, toSnippet, type SnippetRow } from './store.js';
+import { flatten, getVersion, indexPrompt, insertVersionRow, library, promptRow, promptTags, type SnippetRow, setTags, toSnippet } from './store.js';
 
 const SCHEMA = 'prompt-export/v1';
 
 export const exportFile = z.object({
   schema: z.literal(SCHEMA),
   snippets: z.array(z.object({ id: s.id, kind: s.snippetKind, title: s.title, body: s.body, parameters: s.variables })).max(2000),
-  prompts: z.array(z.object({
-    id: s.id, title: s.title, category: s.category, favourite: z.boolean(), isTemplate: z.boolean(), tags: s.tags, currentVersion: z.number().int().min(1),
-    versions: z.array(z.object({
-      version: z.number().int().min(1), body: s.body, protectedSpans: s.spans, variables: s.variables, parentVersion: z.number().int().nullable(),
-      changeSummary: z.string().max(500).nullable(), createdAt: z.string().max(40), components: s.components,
-    })).min(1).max(1000),
-  })).max(1000),
+  prompts: z
+    .array(
+      z.object({
+        id: s.id,
+        title: s.title,
+        category: s.category,
+        favourite: z.boolean(),
+        isTemplate: z.boolean(),
+        tags: s.tags,
+        currentVersion: z.number().int().min(1),
+        versions: z
+          .array(
+            z.object({
+              version: z.number().int().min(1),
+              body: s.body,
+              protectedSpans: s.spans,
+              variables: s.variables,
+              parentVersion: z.number().int().nullable(),
+              changeSummary: z.string().max(500).nullable(),
+              createdAt: z.string().max(40),
+              components: s.components,
+            }),
+          )
+          .min(1)
+          .max(1000),
+      }),
+    )
+    .max(1000),
 });
 type ExportFile = z.infer<typeof exportFile>;
 
@@ -49,7 +70,9 @@ export function exportPrompts(db: Db, ids?: string[]): ExportFile {
     if (seen.has(promptId)) continue;
     seen.add(promptId);
     const p = promptRow(db, promptId);
-    const numbers = (db.prepare('SELECT version FROM prompt_versions WHERE prompt_id = ? ORDER BY version').all(promptId) as { version: number }[]).map((r) => r.version);
+    const numbers = (db.prepare('SELECT version FROM prompt_versions WHERE prompt_id = ? ORDER BY version').all(promptId) as { version: number }[]).map(
+      (r) => r.version,
+    );
     const versions = numbers.map((n) => {
       const v = getVersion(db, promptId, n);
       collect(v.components, 0);
@@ -57,8 +80,14 @@ export function exportPrompts(db: Db, ids?: string[]): ExportFile {
       return v;
     });
     prompts.push({
-      id: p.id, title: p.title, category: p.category, favourite: p.favourite === 1, isTemplate: p.is_template === 1,
-      tags: promptTags(db, p.id), currentVersion: p.current_version, versions,
+      id: p.id,
+      title: p.title,
+      category: p.category,
+      favourite: p.favourite === 1,
+      isTemplate: p.is_template === 1,
+      tags: promptTags(db, p.id),
+      currentVersion: p.current_version,
+      versions,
     });
   }
   const snippets = [...snippetIds].flatMap((snippetId) => {
@@ -106,7 +135,14 @@ export function importPrompts(db: Db, actor: string, file: ExportFile): string[]
       const promptId = promptIds.get(prompt.id)!;
       if (!prompt.versions.some((v) => v.version === prompt.currentVersion)) throw new AppError(422, `${prompt.title}: current version is missing`);
       db.prepare('INSERT INTO prompts (id, title, category, favourite, current_version, is_template, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)').run(
-        promptId, prompt.title, prompt.category, prompt.favourite ? 1 : 0, prompt.currentVersion, prompt.isTemplate ? 1 : 0, now(), now(),
+        promptId,
+        prompt.title,
+        prompt.category,
+        prompt.favourite ? 1 : 0,
+        prompt.currentVersion,
+        prompt.isTemplate ? 1 : 0,
+        now(),
+        now(),
       );
       setTags(db, promptId, prompt.tags);
       for (const v of prompt.versions) {

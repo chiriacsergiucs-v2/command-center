@@ -9,7 +9,7 @@ import { preprocessingRoutes } from './pipelines.js';
 import { ensureDefaultPipeline } from './preprocess.js';
 import { groupRoutes, snippetRoutes } from './snippets.js';
 
-export { preprocess, type PreprocessInput } from './preprocess.js';
+export { type PreprocessInput, preprocess } from './preprocess.js';
 export { assembleVersion } from './store.js';
 
 export function promptModules(db: Db, ai: AiProvider): Module[] {

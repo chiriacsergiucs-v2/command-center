@@ -1,8 +1,8 @@
-import { useState, type FormEvent } from 'react';
+import { type FormEvent, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../../api';
-import { ErrorNotice, Skeleton, errorText, formatTime, useLoad } from './shared';
 import type { SessionSummary } from './SessionList';
+import { ErrorNotice, errorText, formatTime, Skeleton, useLoad } from './shared';
 
 interface Message {
   id: string;
@@ -126,19 +126,28 @@ function Tags({ id, initial }: { id: string; initial: string[] }) {
 
   return (
     <section className="stack" aria-label="Tags">
-      {tags.length === 0 ? <p className="muted">No tags.</p> : (
+      {tags.length === 0 ? (
+        <p className="muted">No tags.</p>
+      ) : (
         <ul className="chips">
           {tags.map((t) => (
             <li key={t} className="chip">
               {t}
-              <button type="button" disabled={busy} aria-label={`Remove tag ${t}`} onClick={() => void save(tags.filter((x) => x !== t))}>×</button>
+              <button type="button" disabled={busy} aria-label={`Remove tag ${t}`} onClick={() => void save(tags.filter((x) => x !== t))}>
+                ×
+              </button>
             </li>
           ))}
         </ul>
       )}
       <form className="toolbar" onSubmit={(e) => void add(e)}>
-        <label>New tag<input value={draft} maxLength={60} onChange={(e) => setDraft(e.target.value)} /></label>
-        <button type="submit" disabled={busy || !draft.trim() || tags.length >= 50}>Add tag</button>
+        <label>
+          New tag
+          <input value={draft} maxLength={60} onChange={(e) => setDraft(e.target.value)} />
+        </label>
+        <button type="submit" disabled={busy || !draft.trim() || tags.length >= 50}>
+          Add tag
+        </button>
       </form>
       {error && <ErrorNotice message={error} />}
     </section>
@@ -171,10 +180,16 @@ function RerunRules({ id, onQueued }: { id: string; onQueued: () => void }) {
   return (
     <div className="stack">
       <div className="notice">
-        <button type="button" disabled={busy} onClick={() => void rerun()}>{busy ? 'Queuing…' : 'Re-run rules'}</button>
-        <button type="button" onClick={onQueued}>Refresh</button>
+        <button type="button" disabled={busy} onClick={() => void rerun()}>
+          {busy ? 'Queuing…' : 'Re-run rules'}
+        </button>
+        <button type="button" onClick={onQueued}>
+          Refresh
+        </button>
       </div>
-      <p role="status" className="muted">{message}</p>
+      <p role="status" className="muted">
+        {message}
+      </p>
       {error && <ErrorNotice message={error} />}
     </div>
   );
@@ -198,14 +213,27 @@ function DeleteSession({ id }: { id: string }) {
     }
   }
 
-  if (!confirming) return <div><button type="button" onClick={() => setConfirming(true)}>Delete session…</button></div>;
+  if (!confirming)
+    return (
+      <div>
+        <button type="button" onClick={() => setConfirming(true)}>
+          Delete session…
+        </button>
+      </div>
+    );
   return (
+    // biome-ignore lint/a11y/useSemanticElements: an inline confirmation group, not a set of form fields, so <fieldset> does not fit
     <div className="confirm stack" role="group" aria-labelledby="delete-question">
       <p id="delete-question">Delete this session, its messages and revision history? This cannot be undone.</p>
       {error && <ErrorNotice message={error} />}
       <div className="notice">
-        <button type="button" autoFocus disabled={busy} onClick={() => setConfirming(false)}>Cancel</button>
-        <button type="button" className="danger" disabled={busy} onClick={() => void remove()}>{busy ? 'Deleting…' : 'Delete permanently'}</button>
+        {/* biome-ignore lint/a11y/noAutofocus: focus moves to the confirmation the user just asked for */}
+        <button type="button" autoFocus disabled={busy} onClick={() => setConfirming(false)}>
+          Cancel
+        </button>
+        <button type="button" className="danger" disabled={busy} onClick={() => void remove()}>
+          {busy ? 'Deleting…' : 'Delete permanently'}
+        </button>
       </div>
     </div>
   );
@@ -237,26 +265,39 @@ export function SessionDetail() {
                 `revision ${data.session.revision}`,
                 `started ${formatTime(data.session.started_at)}`,
                 data.session.ended_at && `ended ${formatTime(data.session.ended_at)}`,
-              ].filter(Boolean).join(' · ')}
+              ]
+                .filter(Boolean)
+                .join(' · ')}
             </div>
           </header>
           <Tags key={data.session.id} id={data.session.id} initial={data.session.tags} />
           <div className="detail">
             <section aria-labelledby="conversation">
               <h2 id="conversation">Conversation</h2>
-              {data.messages.length === 0 ? <p className="muted">This session has no messages.</p> : (
-                <ol className="plain-list">{data.messages.map((m) => <MessageItem key={m.id} sessionId={data.session.id} message={m} />)}</ol>
+              {data.messages.length === 0 ? (
+                <p className="muted">This session has no messages.</p>
+              ) : (
+                <ol className="plain-list">
+                  {data.messages.map((m) => (
+                    <MessageItem key={m.id} sessionId={data.session.id} message={m} />
+                  ))}
+                </ol>
               )}
             </section>
             <aside className="stack">
               <section aria-labelledby="items">
                 <h2 id="items">Extracted items</h2>
-                {data.items.length === 0 ? <p className="muted">No items extracted from this session.</p> : (
+                {data.items.length === 0 ? (
+                  <p className="muted">No items extracted from this session.</p>
+                ) : (
                   <ul className="plain-list">
                     {data.items.map((item) => (
                       <li key={item.id} className="card wrap">
                         <Link to={`/collections/${encodeURIComponent(item.collection_slug)}?item=${encodeURIComponent(item.id)}`}>{item.title}</Link>
-                        <div className="muted">{item.collection_name}{!item.reviewed && ' · unreviewed'}</div>
+                        <div className="muted">
+                          {item.collection_name}
+                          {!item.reviewed && ' · unreviewed'}
+                        </div>
                       </li>
                     ))}
                   </ul>
@@ -265,7 +306,9 @@ export function SessionDetail() {
               <section aria-labelledby="runs">
                 <h2 id="runs">Rule runs</h2>
                 <RerunRules key={data.session.id} id={data.session.id} onQueued={reload} />
-                {data.rule_runs.length === 0 ? <p className="muted">No rules have run on this session.</p> : (
+                {data.rule_runs.length === 0 ? (
+                  <p className="muted">No rules have run on this session.</p>
+                ) : (
                   <ul className="plain-list">
                     {data.rule_runs.map((r) => (
                       <li key={r.id} className="card wrap">

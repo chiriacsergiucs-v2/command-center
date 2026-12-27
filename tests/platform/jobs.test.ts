@@ -1,19 +1,24 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { openDb, type Db } from '../../src/server/db.js';
-import { createWorker, enqueue, PermanentError, recoverStaleJobs, retryJob, type Job } from '../../src/server/jobs.js';
+import { type Db, openDb } from '../../src/server/db.js';
+import { createWorker, enqueue, type Job, PermanentError, recoverStaleJobs, retryJob } from '../../src/server/jobs.js';
 import { testApp } from '../helpers.js';
 
 const row = (db: Db, id: string) => db.prepare('SELECT * FROM jobs WHERE id = ?').get(id) as Record<string, any>;
 const due = (db: Db) => db.prepare("UPDATE jobs SET run_after = '2000-01-01T00:00:00.000Z' WHERE status = 'queued'").run();
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
-const running = (db: Db, id: string, lease: string) => db.prepare("UPDATE jobs SET status = 'running', attempts = 1, lease_until = ? WHERE id = ?").run(lease, id);
+const running = (db: Db, id: string, lease: string) =>
+  db.prepare("UPDATE jobs SET status = 'running', attempts = 1, lease_until = ? WHERE id = ?").run(lease, id);
 
 afterEach(() => vi.useRealTimers());
 
 describe('retry and dead letter', () => {
   test('retries with exponential backoff, then dead, with every attempt recorded', async () => {
     const db = openDb(':memory:');
-    const worker = createWorker(db, { notify: () => { throw new Error('flaky'); } });
+    const worker = createWorker(db, {
+      notify: () => {
+        throw new Error('flaky');
+      },
+    });
     const id = enqueue(db, 'notify', {})!;
     const delays: number[] = [];
     for (let attempt = 1; attempt <= 3; attempt++) {
@@ -31,12 +36,18 @@ describe('retry and dead letter', () => {
     expect(delays[1]).toBeGreaterThanOrEqual(2900);
     expect(delays[1]).toBeLessThanOrEqual(5100);
     expect(row(db, id).status).toBe('dead');
-    expect(db.prepare('SELECT attempt, outcome FROM job_attempts ORDER BY attempt').all()).toEqual([1, 2, 3].map((attempt) => ({ attempt, outcome: 'failed' })));
+    expect(db.prepare('SELECT attempt, outcome FROM job_attempts ORDER BY attempt').all()).toEqual(
+      [1, 2, 3].map((attempt) => ({ attempt, outcome: 'failed' })),
+    );
   });
 
   test('a permanent error fails at once', async () => {
     const db = openDb(':memory:');
-    const worker = createWorker(db, { notify: () => { throw new PermanentError('bad input'); } });
+    const worker = createWorker(db, {
+      notify: () => {
+        throw new PermanentError('bad input');
+      },
+    });
     const id = enqueue(db, 'notify', {})!;
     await worker.runNext();
     expect(row(db, id)).toMatchObject({ status: 'failed', attempts: 1, last_error: 'bad input' });
@@ -45,7 +56,11 @@ describe('retry and dead letter', () => {
   test('a manual retry resets attempts and keeps the history', async () => {
     const db = openDb(':memory:');
     let fail = true;
-    const worker = createWorker(db, { notify: () => { if (fail) throw new Error('no'); } });
+    const worker = createWorker(db, {
+      notify: () => {
+        if (fail) throw new Error('no');
+      },
+    });
     const id = enqueue(db, 'notify', {}, { maxAttempts: 1 })!;
     await worker.runNext();
     expect(row(db, id).status).toBe('dead');
@@ -60,7 +75,11 @@ describe('retry and dead letter', () => {
   test('the API lists failures with their history and retries only failed or dead jobs', async () => {
     const { db, call } = await testApp();
     const id = enqueue(db, 'notify', { a: 1 }, { maxAttempts: 1 })!;
-    await createWorker(db, { notify: () => { throw new Error('down'); } }).runNext();
+    await createWorker(db, {
+      notify: () => {
+        throw new Error('down');
+      },
+    }).runNext();
     const listed = await call('/api/jobs');
     expect(listed.body.jobs).toEqual([expect.objectContaining({ id, status: 'dead', last_error: 'down', payload: { a: 1 } })]);
     expect(listed.body.jobs[0].history).toHaveLength(1);
@@ -106,7 +125,12 @@ describe('recovery (R-12.11, E25)', () => {
     const db = openDb(':memory:');
     const id = enqueue(db, 'notify', {})!;
     let finish!: () => void;
-    const worker = createWorker(db, { notify: () => new Promise<void>((resolve) => { finish = resolve; }) });
+    const worker = createWorker(db, {
+      notify: () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+    });
     const run = worker.runNext();
     const first = row(db, id).lease_until as string;
     await vi.advanceTimersByTimeAsync(10 * 60_000);

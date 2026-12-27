@@ -1,7 +1,7 @@
-import { useState, type FormEvent } from 'react';
+import { type FormEvent, useState } from 'react';
 import { SESSION_EXPORT_SCHEMA } from '../../../shared/session-export';
 import { api } from '../../api';
-import { ErrorNotice, Skeleton, errorText, formatTime, useLoad } from '../sessions/shared';
+import { ErrorNotice, errorText, formatTime, Skeleton, useLoad } from '../sessions/shared';
 
 interface Token {
   id: string;
@@ -38,12 +38,19 @@ function CopyButton({ text, label }: { text: string; label: string }) {
   function copy() {
     // navigator.clipboard is missing on plain-HTTP origins.
     if (!navigator.clipboard) return setStatus('Copy unavailable; select the text instead');
-    navigator.clipboard.writeText(text).then(() => setStatus('Copied'), () => setStatus('Copy failed; select the text instead'));
+    navigator.clipboard.writeText(text).then(
+      () => setStatus('Copied'),
+      () => setStatus('Copy failed; select the text instead'),
+    );
   }
   return (
     <div className="notice">
-      <button type="button" onClick={copy}>{label}</button>
-      <span role="status" className="muted">{status}</span>
+      <button type="button" onClick={copy}>
+        {label}
+      </button>
+      <span role="status" className="muted">
+        {status}
+      </span>
     </div>
   );
 }
@@ -77,14 +84,24 @@ function TokenRow({ token, onRevoked }: { token: Token; onRevoked: () => void })
         </div>
       </div>
       {!token.revoked_at && !confirming && (
-        <div><button type="button" aria-label={`Revoke token ${token.label}`} onClick={() => setConfirming(true)}>Revoke…</button></div>
+        <div>
+          <button type="button" aria-label={`Revoke token ${token.label}`} onClick={() => setConfirming(true)}>
+            Revoke…
+          </button>
+        </div>
       )}
       {!token.revoked_at && confirming && (
+        // biome-ignore lint/a11y/useSemanticElements: an inline confirmation group, not a set of form fields, so <fieldset> does not fit
         <div className="confirm stack" role="group" aria-label={`Confirm revoking ${token.label}`}>
           <p>Revoke “{token.label}”? Clients using it will be rejected.</p>
           <div className="notice">
-            <button type="button" autoFocus disabled={busy} onClick={() => setConfirming(false)}>Cancel</button>
-            <button type="button" className="danger" disabled={busy} onClick={() => void revoke()}>{busy ? 'Revoking…' : 'Revoke token'}</button>
+            {/* biome-ignore lint/a11y/noAutofocus: focus moves to the confirmation the user just asked for */}
+            <button type="button" autoFocus disabled={busy} onClick={() => setConfirming(false)}>
+              Cancel
+            </button>
+            <button type="button" className="danger" disabled={busy} onClick={() => void revoke()}>
+              {busy ? 'Revoking…' : 'Revoke token'}
+            </button>
           </div>
         </div>
       )}
@@ -127,32 +144,55 @@ export function Tokens() {
     <section className="stack" aria-labelledby="tokens-heading">
       <h2 id="tokens-heading">Ingestion tokens</h2>
       <form className="toolbar" onSubmit={(e) => void create(e)}>
-        <label>Token label<input name="label" required maxLength={100} /></label>
+        <label>
+          Token label
+          <input name="label" required maxLength={100} />
+        </label>
         <label>
           Source ID
-          <input name="slug" required maxLength={100} pattern="[A-Za-z0-9][A-Za-z0-9._\-]*" title="Letters, digits, dot, underscore and hyphen; starts with a letter or digit" autoCapitalize="none" />
+          <input
+            name="slug"
+            required
+            maxLength={100}
+            pattern="[A-Za-z0-9][A-Za-z0-9._\-]*"
+            title="Letters, digits, dot, underscore and hyphen; starts with a letter or digit"
+            autoCapitalize="none"
+          />
         </label>
-        <label>Source name (optional)<input name="sourceLabel" maxLength={200} /></label>
-        <button type="submit" disabled={busy}>{busy ? 'Creating…' : 'Create token'}</button>
+        <label>
+          Source name (optional)
+          <input name="sourceLabel" maxLength={200} />
+        </label>
+        <button type="submit" disabled={busy}>
+          {busy ? 'Creating…' : 'Create token'}
+        </button>
       </form>
       {createError && <ErrorNotice message={createError} />}
       {created && example && (
-        <div className="card stack wrap" role="region" aria-label="New token">
-          <p><strong>Copy this token now. It will not be shown again.</strong></p>
+        <section className="card stack wrap" aria-label="New token">
+          <p>
+            <strong>Copy this token now. It will not be shown again.</strong>
+          </p>
           <pre className="code">{created.token}</pre>
           <CopyButton key={`t-${created.id}`} text={created.token} label="Copy token" />
           <p>Send a first session:</p>
           <pre className="code">{example}</pre>
           <CopyButton key={`c-${created.id}`} text={example} label="Copy curl command" />
-          <div><button type="button" onClick={() => setCreated(null)}>Done</button></div>
-        </div>
+          <div>
+            <button type="button" onClick={() => setCreated(null)}>
+              Done
+            </button>
+          </div>
+        </section>
       )}
       {error && <ErrorNotice message={error} onRetry={reload} />}
       {!data && !error && <Skeleton rows={2} />}
       {data && data.tokens.length === 0 && <p className="muted">No tokens yet. Create one above to start sending sessions.</p>}
       {data && data.tokens.length > 0 && (
         <ul className="plain-list">
-          {data.tokens.map((t) => <TokenRow key={t.id} token={t} onRevoked={reload} />)}
+          {data.tokens.map((t) => (
+            <TokenRow key={t.id} token={t} onRevoked={reload} />
+          ))}
         </ul>
       )}
     </section>

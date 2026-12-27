@@ -1,18 +1,34 @@
 import { z } from 'zod';
 import type { Collection, CollectionInput, Field, FieldOptions, FieldType, Item, ItemQuery, Status } from '../../shared/collections.js';
-import { newId, now, type Db } from '../db.js';
+import { type Db, newId, now } from '../db.js';
 import { AppError, notFound } from '../errors.js';
 import { indexDoc, removeDoc } from '../search.js';
 
 type Data = Record<string, unknown>;
 
 interface CollectionRow {
-  id: string; slug: string; name: string; description: string | null; extraction_instructions: string | null;
-  is_template_seed: number; dedupe_key_fields: string; created_at: string; updated_at: string;
+  id: string;
+  slug: string;
+  name: string;
+  description: string | null;
+  extraction_instructions: string | null;
+  is_template_seed: number;
+  dedupe_key_fields: string;
+  created_at: string;
+  updated_at: string;
 }
 interface ItemRow {
-  id: string; collection_id: string; status_id: string | null; title: string; data_json: string; dedupe_key: string | null;
-  merged_into_id: string | null; reviewed: number; version: number; created_at: string; updated_at: string;
+  id: string;
+  collection_id: string;
+  status_id: string | null;
+  title: string;
+  data_json: string;
+  dedupe_key: string | null;
+  merged_into_id: string | null;
+  reviewed: number;
+  version: number;
+  created_at: string;
+  updated_at: string;
 }
 
 // ---------- definitions ----------
@@ -21,16 +37,42 @@ export function getCollection(db: Db, idOrSlug: string): Collection {
   const row = db.prepare('SELECT * FROM collections WHERE id = ? OR slug = ?').get(idOrSlug, idOrSlug) as CollectionRow | undefined;
   if (!row) throw notFound('Collection');
   const fields = db.prepare('SELECT * FROM collection_fields WHERE collection_id = ? ORDER BY position, key').all(row.id) as {
-    id: string; key: string; label: string; type: FieldType; required: number; options_json: string | null; position: number;
+    id: string;
+    key: string;
+    label: string;
+    type: FieldType;
+    required: number;
+    options_json: string | null;
+    position: number;
   }[];
   const statuses = db.prepare('SELECT * FROM collection_statuses WHERE collection_id = ? ORDER BY position, key').all(row.id) as {
-    id: string; key: string; label: string; position: number; is_terminal: number;
+    id: string;
+    key: string;
+    label: string;
+    position: number;
+    is_terminal: number;
   }[];
   return {
-    id: row.id, slug: row.slug, name: row.name, description: row.description, extractionInstructions: row.extraction_instructions,
-    isTemplateSeed: row.is_template_seed === 1, dedupeKeyFields: JSON.parse(row.dedupe_key_fields) as string[],
-    createdAt: row.created_at, updatedAt: row.updated_at,
-    fields: fields.map((f): Field => ({ id: f.id, key: f.key, label: f.label, type: f.type, required: f.required === 1, options: f.options_json ? (JSON.parse(f.options_json) as FieldOptions) : null, position: f.position })),
+    id: row.id,
+    slug: row.slug,
+    name: row.name,
+    description: row.description,
+    extractionInstructions: row.extraction_instructions,
+    isTemplateSeed: row.is_template_seed === 1,
+    dedupeKeyFields: JSON.parse(row.dedupe_key_fields) as string[],
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    fields: fields.map(
+      (f): Field => ({
+        id: f.id,
+        key: f.key,
+        label: f.label,
+        type: f.type,
+        required: f.required === 1,
+        options: f.options_json ? (JSON.parse(f.options_json) as FieldOptions) : null,
+        position: f.position,
+      }),
+    ),
     statuses: statuses.map((s): Status => ({ id: s.id, key: s.key, label: s.label, position: s.position, isTerminal: s.is_terminal === 1 })),
   };
 }
@@ -41,11 +83,23 @@ export function createCollection(db: Db, input: CollectionInput, isTemplateSeed 
   db.transaction(() => {
     db.prepare(
       'INSERT INTO collections (id, slug, name, description, extraction_instructions, is_template_seed, dedupe_key_fields, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)',
-    ).run(id, input.slug, input.name, input.description ?? null, input.extractionInstructions ?? null, isTemplateSeed ? 1 : 0, JSON.stringify(input.dedupeKeyFields), at, at);
+    ).run(
+      id,
+      input.slug,
+      input.name,
+      input.description ?? null,
+      input.extractionInstructions ?? null,
+      isTemplateSeed ? 1 : 0,
+      JSON.stringify(input.dedupeKeyFields),
+      at,
+      at,
+    );
     const field = db.prepare('INSERT INTO collection_fields (id, collection_id, key, label, type, required, options_json, position) VALUES (?,?,?,?,?,?,?,?)');
-    input.fields.forEach((f, i) => field.run(newId(), id, f.key, f.label, f.type, f.required ? 1 : 0, f.options ? JSON.stringify(f.options) : null, i));
+    for (const [i, f] of input.fields.entries()) {
+      field.run(newId(), id, f.key, f.label, f.type, f.required ? 1 : 0, f.options ? JSON.stringify(f.options) : null, i);
+    }
     const status = db.prepare('INSERT INTO collection_statuses (id, collection_id, key, label, position, is_terminal) VALUES (?,?,?,?,?,?)');
-    input.statuses.forEach((s, i) => status.run(newId(), id, s.key, s.label, i, s.isTerminal ? 1 : 0));
+    for (const [i, s] of input.statuses.entries()) status.run(newId(), id, s.key, s.label, i, s.isTerminal ? 1 : 0);
   })();
   return id;
 }
@@ -57,22 +111,35 @@ const isEmpty = (v: unknown): boolean => v === null || v === undefined || v === 
 function valueSchema(type: FieldType, options: FieldOptions | null | undefined): z.ZodType {
   const values = options?.values ?? [];
   switch (type) {
-    case 'text': case 'entity': return z.string().trim().max(2000);
-    case 'long_text': return z.string().max(50_000);
-    case 'number': return z.number();
-    case 'boolean': return z.boolean();
-    case 'date': return z.string().refine((v) => /^\d{4}-\d{2}-\d{2}/.test(v) && !Number.isNaN(Date.parse(v)), 'Expected an ISO date');
-    case 'url': return z.url({ protocol: /^https?$/ }).max(2000);
-    case 'enum': return z.string().refine((v) => values.includes(v), `Expected one of: ${values.join(', ')}`);
-    case 'multi_select': return z.array(z.string().refine((v) => values.includes(v), `Expected values from: ${values.join(', ')}`)).max(200);
-    case 'reference': return z.string().max(60);
+    case 'text':
+    case 'entity':
+      return z.string().trim().max(2000);
+    case 'long_text':
+      return z.string().max(50_000);
+    case 'number':
+      return z.number();
+    case 'boolean':
+      return z.boolean();
+    case 'date':
+      return z.string().refine((v) => /^\d{4}-\d{2}-\d{2}/.test(v) && !Number.isNaN(Date.parse(v)), 'Expected an ISO date');
+    case 'url':
+      return z.url({ protocol: /^https?$/ }).max(2000);
+    case 'enum':
+      return z.string().refine((v) => values.includes(v), `Expected one of: ${values.join(', ')}`);
+    case 'multi_select':
+      return z.array(z.string().refine((v) => values.includes(v), `Expected values from: ${values.join(', ')}`)).max(200);
+    case 'reference':
+      return z.string().max(60);
     case 'money':
       // No conversion: amount and currency are stored as given (E15); only a missing currency takes the field default.
       return z.object({
         amount: z.number().min(0),
         currency: z.preprocess(
           (v) => (isEmpty(v) ? options?.defaultCurrency : String(v).toUpperCase()),
-          z.string().regex(/^[A-Z]{3}$/).refine((v) => !options?.currencies?.length || options.currencies.includes(v), 'Currency not allowed'),
+          z
+            .string()
+            .regex(/^[A-Z]{3}$/)
+            .refine((v) => !options?.currencies?.length || options.currencies.includes(v), 'Currency not allowed'),
         ),
       });
     case 'list': {
@@ -101,7 +168,9 @@ export function validateData(db: Db, collection: Collection, data: Data, require
       const parsed = valueSchema(field.type, field.options).safeParse(value);
       if (!parsed.success) errors.push(...parsed.error.issues.map((i) => `${[key, ...i.path].join('.')}: ${i.message}`));
       else if (field.type === 'reference') {
-        const ref = db.prepare('SELECT c.slug, c.id FROM items i JOIN collections c ON c.id = i.collection_id WHERE i.id = ?').get(parsed.data) as { slug: string; id: string } | undefined;
+        const ref = db.prepare('SELECT c.slug, c.id FROM items i JOIN collections c ON c.id = i.collection_id WHERE i.id = ?').get(parsed.data) as
+          | { slug: string; id: string }
+          | undefined;
         const want = field.options?.collection;
         if (!ref || (want && want !== ref.slug && want !== ref.id)) errors.push(`${key}: referenced item not found`);
         else out[key] = parsed.data;
@@ -119,27 +188,38 @@ const clean = (data: Data): Data => Object.fromEntries(Object.entries(data).filt
 export function extractionSchema(collection: Collection): Record<string, unknown> {
   const of = (type: FieldType, options: FieldOptions | null | undefined): Record<string, unknown> => {
     switch (type) {
-      case 'number': return { type: 'number' };
-      case 'boolean': return { type: 'boolean' };
-      case 'date': return { type: 'string', format: 'date' };
-      case 'url': return { type: 'string', format: 'uri' };
-      case 'enum': return { type: 'string', enum: options?.values ?? [] };
-      case 'multi_select': return { type: 'array', items: { type: 'string', enum: options?.values ?? [] } };
-      case 'money': return { type: 'object', additionalProperties: false, required: ['amount'], properties: { amount: { type: 'number' }, currency: { type: 'string' } } };
-      case 'list': return {
-        type: 'array',
-        items: {
-          type: 'object', additionalProperties: false,
-          required: (options?.fields ?? []).filter((f) => f.required).map((f) => f.key),
-          properties: Object.fromEntries((options?.fields ?? []).map((f) => [f.key, { ...of(f.type, f.options), description: f.label }])),
-        },
-      };
-      default: return { type: 'string' };
+      case 'number':
+        return { type: 'number' };
+      case 'boolean':
+        return { type: 'boolean' };
+      case 'date':
+        return { type: 'string', format: 'date' };
+      case 'url':
+        return { type: 'string', format: 'uri' };
+      case 'enum':
+        return { type: 'string', enum: options?.values ?? [] };
+      case 'multi_select':
+        return { type: 'array', items: { type: 'string', enum: options?.values ?? [] } };
+      case 'money':
+        return { type: 'object', additionalProperties: false, required: ['amount'], properties: { amount: { type: 'number' }, currency: { type: 'string' } } };
+      case 'list':
+        return {
+          type: 'array',
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            required: (options?.fields ?? []).filter((f) => f.required).map((f) => f.key),
+            properties: Object.fromEntries((options?.fields ?? []).map((f) => [f.key, { ...of(f.type, f.options), description: f.label }])),
+          },
+        };
+      default:
+        return { type: 'string' };
     }
   };
   const fields = collection.fields.filter((f) => f.type !== 'reference');
   return {
-    type: 'object', additionalProperties: false,
+    type: 'object',
+    additionalProperties: false,
     required: fields.filter((f) => f.required).map((f) => f.key),
     properties: Object.fromEntries(fields.map((f) => [f.key, { ...of(f.type, f.options), description: f.label }])),
   };
@@ -147,7 +227,12 @@ export function extractionSchema(collection: Collection): Record<string, unknown
 
 // ---------- dedupe ----------
 
-export const normalise = (s: string): string => s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+export const normalise = (s: string): string =>
+  s
+    .normalize('NFKD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, '');
 
 export function dedupeKey(collection: Collection, title: string, data: Data): string | null {
   const parts = collection.dedupeKeyFields.map((k) => {
@@ -167,7 +252,9 @@ function bigrams(s: string): Set<string> {
 
 /** Groups of likely duplicates: same dedupe key, or near-identical title. */
 export function findDuplicates(db: Db, collection: Collection): { reason: 'key' | 'title'; items: Item[] }[] {
-  const rows = db.prepare('SELECT * FROM items WHERE collection_id = ? AND merged_into_id IS NULL ORDER BY created_at LIMIT 2000').all(collection.id) as ItemRow[];
+  const rows = db
+    .prepare('SELECT * FROM items WHERE collection_id = ? AND merged_into_id IS NULL ORDER BY created_at LIMIT 2000')
+    .all(collection.id) as ItemRow[];
   const groups: { reason: 'key' | 'title'; items: Item[] }[] = [];
   const used = new Set<string>();
   const grams = rows.map((r) => bigrams(normalise(r.title)));
@@ -196,9 +283,16 @@ export function findDuplicates(db: Db, collection: Collection): { reason: 'key' 
 
 function toItem(collection: Collection, r: ItemRow): Item {
   return {
-    id: r.id, collectionId: r.collection_id, status: collection.statuses.find((s) => s.id === r.status_id)?.key ?? null,
-    title: r.title, data: JSON.parse(r.data_json) as Data, mergedIntoId: r.merged_into_id, reviewed: r.reviewed === 1,
-    version: r.version, createdAt: r.created_at, updatedAt: r.updated_at,
+    id: r.id,
+    collectionId: r.collection_id,
+    status: collection.statuses.find((s) => s.id === r.status_id)?.key ?? null,
+    title: r.title,
+    data: JSON.parse(r.data_json) as Data,
+    mergedIntoId: r.merged_into_id,
+    reviewed: r.reviewed === 1,
+    version: r.version,
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
   };
 }
 
@@ -227,7 +321,13 @@ const reindex = (db: Db, id: string, title: string, data: Data) => indexDoc(db, 
 
 function addRevision(db: Db, itemId: string, version: number, data: unknown, actor: string, summary: string): void {
   db.prepare('INSERT INTO item_revisions (id, item_id, version, data_json, actor, change_summary, created_at) VALUES (?,?,?,?,?,?,?)').run(
-    newId(), itemId, version, JSON.stringify(data), actor, summary, now(),
+    newId(),
+    itemId,
+    version,
+    JSON.stringify(data),
+    actor,
+    summary,
+    now(),
   );
 }
 
@@ -237,9 +337,9 @@ export function createItem(db: Db, collection: Collection, input: { title: strin
   const id = newId();
   const at = now();
   db.transaction(() => {
-    db.prepare('INSERT INTO items (id, collection_id, status_id, title, data_json, dedupe_key, reviewed, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)').run(
-      id, collection.id, status, input.title, JSON.stringify(data), dedupeKey(collection, input.title, data), actor.startsWith('user:') ? 1 : 0, at, at,
-    );
+    db.prepare(
+      'INSERT INTO items (id, collection_id, status_id, title, data_json, dedupe_key, reviewed, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)',
+    ).run(id, collection.id, status, input.title, JSON.stringify(data), dedupeKey(collection, input.title, data), actor.startsWith('user:') ? 1 : 0, at, at);
     addRevision(db, id, 1, { title: input.title, status: input.status ?? collection.statuses[0]?.key ?? null, data }, actor, 'created');
     reindex(db, id, input.title, data);
   })();
@@ -257,7 +357,8 @@ export function updateItem(
 ): Item {
   return db.transaction(() => {
     const row = itemRow(db, itemId, collection.id);
-    if (patch.version !== undefined && patch.version !== row.version) throw new AppError(409, 'Item was changed by someone else', { current: toItem(collection, row) });
+    if (patch.version !== undefined && patch.version !== row.version)
+      throw new AppError(409, 'Item was changed by someone else', { current: toItem(collection, row) });
     if (row.merged_into_id) throw new AppError(409, 'Item was merged into another item', { mergedIntoId: row.merged_into_id });
     const before = JSON.parse(row.data_json) as Data;
     const changes = patch.data ? validateData(db, collection, patch.data, false) : {};
@@ -274,7 +375,14 @@ export function updateItem(
     if (changed.length === 0) return toItem(collection, row);
     const version = row.version + 1;
     db.prepare('UPDATE items SET title = ?, data_json = ?, status_id = ?, reviewed = ?, dedupe_key = ?, version = ?, updated_at = ? WHERE id = ?').run(
-      title, JSON.stringify(data), status, reviewed, dedupeKey(collection, title, data), version, now(), itemId,
+      title,
+      JSON.stringify(data),
+      status,
+      reviewed,
+      dedupeKey(collection, title, data),
+      version,
+      now(),
+      itemId,
     );
     const statusKey = collection.statuses.find((s) => s.id === status)?.key ?? null;
     addRevision(db, itemId, version, { title, status: statusKey, data }, actor, summary ?? `changed ${changed.join(', ')}`);
@@ -312,7 +420,9 @@ export function findByDedupe(db: Db, collection: Collection, title: string, data
   const keys = [dedupeKey(collection, title, data), dedupeKey({ ...collection, dedupeKeyFields: [] }, title, data)];
   for (const key of keys) {
     if (!key) continue;
-    const row = db.prepare('SELECT id FROM items WHERE collection_id = ? AND dedupe_key = ? ORDER BY merged_into_id IS NOT NULL, created_at LIMIT 1').get(collection.id, key) as { id: string } | undefined;
+    const row = db
+      .prepare('SELECT id FROM items WHERE collection_id = ? AND dedupe_key = ? ORDER BY merged_into_id IS NOT NULL, created_at LIMIT 1')
+      .get(collection.id, key) as { id: string } | undefined;
     if (row) return survivor(db, row.id).id;
   }
   return null;
@@ -336,10 +446,12 @@ export function upsertItem(
  * history, plus every list entry the item has ever held.
  */
 function handEdits(db: Db, itemId: string): { fields: Set<string>; status: boolean; listed: Map<string, Set<string>> } {
-  const rows = db.prepare(
-    `WITH RECURSIVE m(id) AS (SELECT ? UNION SELECT i.id FROM items i JOIN m ON i.merged_into_id = m.id)
+  const rows = db
+    .prepare(
+      `WITH RECURSIVE m(id) AS (SELECT ? UNION SELECT i.id FROM items i JOIN m ON i.merged_into_id = m.id)
      SELECT r.item_id AS itemId, r.actor, r.data_json FROM item_revisions r JOIN m ON m.id = r.item_id ORDER BY r.item_id, r.version`,
-  ).all(itemId) as { itemId: string; actor: string; data_json: string }[];
+    )
+    .all(itemId) as { itemId: string; actor: string; data_json: string }[];
   const out = { fields: new Set<string>(), status: false, listed: new Map<string, Set<string>>() };
   const previous = new Map<string, { data: Data; status?: string | null }>();
   for (const row of rows) {
@@ -408,11 +520,32 @@ export function updateFromFinding(db: Db, collection: Collection, itemId: string
 export function addSource(
   db: Db,
   itemId: string,
-  source: { sessionId: string; messageId?: string | null; role: 'origin' | 'update' | 'contradiction' | 'research'; ruleRunId?: string | null; fieldKey?: string | null; charStart?: number | null; charEnd?: number | null; excerpt?: string | null },
+  source: {
+    sessionId: string;
+    messageId?: string | null;
+    role: 'origin' | 'update' | 'contradiction' | 'research';
+    ruleRunId?: string | null;
+    fieldKey?: string | null;
+    charStart?: number | null;
+    charEnd?: number | null;
+    excerpt?: string | null;
+  },
 ): void {
   db.prepare(
     'INSERT INTO item_sources (id, item_id, session_id, message_id, role, rule_run_id, field_key, char_start, char_end, excerpt, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
-  ).run(newId(), itemId, source.sessionId, source.messageId ?? null, source.role, source.ruleRunId ?? null, source.fieldKey ?? null, source.charStart ?? null, source.charEnd ?? null, source.excerpt ?? null, now());
+  ).run(
+    newId(),
+    itemId,
+    source.sessionId,
+    source.messageId ?? null,
+    source.role,
+    source.ruleRunId ?? null,
+    source.fieldKey ?? null,
+    source.charStart ?? null,
+    source.charEnd ?? null,
+    source.excerpt ?? null,
+    now(),
+  );
 }
 
 export function mergeItems(db: Db, collection: Collection, winnerId: string, loserId: string, actor: string, version?: number): Item {
@@ -421,11 +554,16 @@ export function mergeItems(db: Db, collection: Collection, winnerId: string, los
     const winner = itemRow(db, winnerId, collection.id);
     const loser = itemRow(db, loserId, collection.id);
     if (winner.merged_into_id || loser.merged_into_id) throw new AppError(409, 'Item already merged');
-    if (version !== undefined && version !== winner.version) throw new AppError(409, 'Item was changed by someone else', { current: toItem(collection, winner) });
+    if (version !== undefined && version !== winner.version)
+      throw new AppError(409, 'Item was changed by someone else', { current: toItem(collection, winner) });
     const data = combine(collection, JSON.parse(winner.data_json) as Data, JSON.parse(loser.data_json) as Data, false);
     const next = winner.version + 1;
     db.prepare('UPDATE items SET data_json = ?, dedupe_key = ?, version = ?, updated_at = ? WHERE id = ?').run(
-      JSON.stringify(data), dedupeKey(collection, winner.title, data), next, now(), winnerId,
+      JSON.stringify(data),
+      dedupeKey(collection, winner.title, data),
+      next,
+      now(),
+      winnerId,
     );
     addRevision(db, winnerId, next, { title: winner.title, data, mergedFrom: loserId }, actor, `merged ${loser.title}`);
     db.prepare('UPDATE item_sources SET item_id = ? WHERE item_id = ?').run(winnerId, loserId);
@@ -440,9 +578,9 @@ export function mergeItems(db: Db, collection: Collection, winnerId: string, los
 export function deleteItem(db: Db, collection: Collection, itemId: string): void {
   itemRow(db, itemId, collection.id);
   db.transaction(() => {
-    const ids = db.prepare(
-      'WITH RECURSIVE m(id) AS (SELECT ? UNION SELECT i.id FROM items i JOIN m ON i.merged_into_id = m.id) SELECT id FROM m',
-    ).all(itemId) as { id: string }[];
+    const ids = db
+      .prepare('WITH RECURSIVE m(id) AS (SELECT ? UNION SELECT i.id FROM items i JOIN m ON i.merged_into_id = m.id) SELECT id FROM m')
+      .all(itemId) as { id: string }[];
     for (const { id } of ids) {
       removeDoc(db, 'item', id);
       db.prepare('DELETE FROM items WHERE id = ?').run(id);
@@ -452,7 +590,7 @@ export function deleteItem(db: Db, collection: Collection, itemId: string): void
 
 // ---------- querying and export ----------
 
-function valueOf(item: Item, field: string): unknown {
+function fieldValue(item: Item, field: string): unknown {
   if (field === 'title') return item.title;
   if (field === 'status') return item.status;
   if (field === 'reviewed') return item.reviewed;
@@ -480,26 +618,28 @@ const text = (v: unknown): string => (v && typeof v === 'object' ? JSON.stringif
 export function selectItems(db: Db, collection: Collection, query: ItemQuery): Item[] {
   const rows = db.prepare('SELECT * FROM items WHERE collection_id = ? AND merged_into_id IS NULL').all(collection.id) as ItemRow[];
   const q = query.q?.toLocaleLowerCase();
-  const items = rows.map((r) => toItem(collection, r)).filter((item) => {
-    if (query.status && item.status !== query.status) return false;
-    if (query.reviewed !== undefined && item.reviewed !== query.reviewed) return false;
-    if (q && !`${item.title} ${searchText(item.data)}`.toLocaleLowerCase().includes(q)) return false;
-    return query.filters.every((f) => {
-      const v = valueOf(item, f.field);
-      if (f.op === 'exists') return !isEmpty(v);
-      if (f.op === 'not_exists') return isEmpty(v);
-      if (isEmpty(v)) return f.op === 'ne';
-      if (f.op === 'contains') return text(v).toLocaleLowerCase().includes(text(f.value).toLocaleLowerCase());
-      const c = compare(v, f.value);
-      if (f.op === 'ne') return c !== 0;
-      if (c === null) return false;
-      return { eq: c === 0, gt: c > 0, gte: c >= 0, lt: c < 0, lte: c <= 0 }[f.op];
+  const items = rows
+    .map((r) => toItem(collection, r))
+    .filter((item) => {
+      if (query.status && item.status !== query.status) return false;
+      if (query.reviewed !== undefined && item.reviewed !== query.reviewed) return false;
+      if (q && !`${item.title} ${searchText(item.data)}`.toLocaleLowerCase().includes(q)) return false;
+      return query.filters.every((f) => {
+        const v = fieldValue(item, f.field);
+        if (f.op === 'exists') return !isEmpty(v);
+        if (f.op === 'not_exists') return isEmpty(v);
+        if (isEmpty(v)) return f.op === 'ne';
+        if (f.op === 'contains') return text(v).toLocaleLowerCase().includes(text(f.value).toLocaleLowerCase());
+        const c = compare(v, f.value);
+        if (f.op === 'ne') return c !== 0;
+        if (c === null) return false;
+        return { eq: c === 0, gt: c > 0, gte: c >= 0, lt: c < 0, lte: c <= 0 }[f.op];
+      });
     });
-  });
   const sign = query.dir === 'asc' ? 1 : -1;
   return items.sort((a, b) => {
-    const x = valueOf(a, query.sort);
-    const y = valueOf(b, query.sort);
+    const x = fieldValue(a, query.sort);
+    const y = fieldValue(b, query.sort);
     if (isEmpty(x) || isEmpty(y)) return Number(isEmpty(x)) - Number(isEmpty(y));
     // Money sorts by currency first: amounts are only compared within one currency.
     if (money(x) && money(y) && x.currency !== y.currency) return x.currency.localeCompare(y.currency);
@@ -510,7 +650,7 @@ export function selectItems(db: Db, collection: Collection, query: ItemQuery): I
 export function groupItems(items: Item[], field: string): { key: string; items: Item[] }[] {
   const groups = new Map<string, Item[]>();
   for (const item of items) {
-    const v = valueOf(item, field);
+    const v = fieldValue(item, field);
     for (const part of Array.isArray(v) && v.length ? v : [v]) {
       const key = isEmpty(part) ? '' : money(part) ? part.currency : text(part);
       const group = groups.get(key);
@@ -532,5 +672,5 @@ function csvCell(value: unknown): string {
 export function toCsv(collection: Collection, items: Item[]): string {
   const head = ['id', 'title', 'status', 'reviewed', ...collection.fields.map((f) => f.key), 'created_at', 'updated_at'];
   const rows = items.map((i) => [i.id, i.title, i.status, i.reviewed, ...collection.fields.map((f) => i.data[f.key]), i.createdAt, i.updatedAt]);
-  return [head, ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n') + '\r\n';
+  return `${[head, ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n')}\r\n`;
 }

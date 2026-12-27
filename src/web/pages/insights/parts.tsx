@@ -2,8 +2,22 @@ import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { ErrorNotice, Skeleton, useLoad } from '../sessions/shared';
 
-export interface Source { sessionId: string | null; title: string; href: string | null; excerpt: string | null; deleted: boolean }
-export interface Claim { id: string; entityId: string | null; entity: string | null; predicate: string; value: string; observedAt: string; sources: Source[] }
+export interface Source {
+  sessionId: string | null;
+  title: string;
+  href: string | null;
+  excerpt: string | null;
+  deleted: boolean;
+}
+export interface Claim {
+  id: string;
+  entityId: string | null;
+  entity: string | null;
+  predicate: string;
+  value: string;
+  observedAt: string;
+  sources: Source[];
+}
 
 export function SourceLink({ source }: { source: Source }) {
   return (
@@ -20,7 +34,10 @@ export function ClaimCard({ claim }: { claim: Claim }) {
     <div className="wrap">
       <strong>{claim.entity ?? 'Unknown subject'}</strong> — {claim.predicate}: {claim.value}
       <div className="muted">observed {claim.observedAt.slice(0, 10)}</div>
-      {claim.sources.map((s, i) => <SourceLink key={i} source={s} />)}
+      {claim.sources.map((s, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: read-only list replaced as a whole, never reordered; items can repeat so content is no key
+        <SourceLink key={i} source={s} />
+      ))}
     </div>
   );
 }

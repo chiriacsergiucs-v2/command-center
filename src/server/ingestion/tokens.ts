@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { sourceSlugSchema } from '../../shared/session-export.js';
 import { audit } from '../audit.js';
 import type { AuthEnv } from '../auth.js';
-import { newId, now, sha256, type Db } from '../db.js';
+import { type Db, newId, now, sha256 } from '../db.js';
 import { notFound } from '../errors.js';
 
 const createBody = z.object({
@@ -33,7 +33,10 @@ export function tokenRoutes(db: Db) {
     const at = now();
     db.transaction(() => {
       db.prepare('INSERT OR IGNORE INTO sources (id, slug, label, created_at) VALUES (?,?,?,?)').run(
-        newId(), body.source.slug, body.source.label || body.source.slug, at,
+        newId(),
+        body.source.slug,
+        body.source.label || body.source.slug,
+        at,
       );
       const source = db.prepare('SELECT id FROM sources WHERE slug = ?').get(body.source.slug) as { id: string };
       db.prepare('INSERT INTO api_tokens (id, source_id, label, token_hash, created_at) VALUES (?,?,?,?,?)').run(id, source.id, body.label, sha256(token), at);

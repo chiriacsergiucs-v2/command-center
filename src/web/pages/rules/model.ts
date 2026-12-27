@@ -1,5 +1,14 @@
-import { MAX_CONDITION_DEPTH, metadataKeys, numberOperators, textOperators, usesAi, type Condition, type RuleDefinition, type Target } from '../../../shared/rules';
 import type { Collection } from '../../../shared/collections';
+import {
+  type Condition,
+  MAX_CONDITION_DEPTH,
+  metadataKeys,
+  numberOperators,
+  type RuleDefinition,
+  type Target,
+  textOperators,
+  usesAi,
+} from '../../../shared/rules';
 
 /** Editable form of a condition: stable ids for React and drag and drop, values kept as typed text. */
 export interface Node {
@@ -16,7 +25,16 @@ export interface Node {
 let counter = 0;
 export const nextId = (): string => `n${++counter}`;
 
-export const leaf = (): Node => ({ id: nextId(), type: 'text', children: [], target: { kind: 'conversation' }, operator: 'contains', value: '', caseSensitive: false, prompt: '' });
+export const leaf = (): Node => ({
+  id: nextId(),
+  type: 'text',
+  children: [],
+  target: { kind: 'conversation' },
+  operator: 'contains',
+  value: '',
+  caseSensitive: false,
+  prompt: '',
+});
 export const group = (type: 'and' | 'or' | 'not', children: Node[] = [leaf()]): Node => ({ ...leaf(), type, children });
 export const isGroup = (n: Node): boolean => n.type === 'and' || n.type === 'or' || n.type === 'not';
 
@@ -39,20 +57,30 @@ export function toCondition(n: Node): Condition {
   const target = n.target;
   const number = n.value.trim() === '' ? NaN : Number(n.value);
   switch (n.type) {
-    case 'semantic': return { type: 'semantic', target, prompt: n.prompt };
-    case 'exists': return { type: 'exists', target, operator: n.operator as 'exists' };
-    case 'number': return { type: 'number', target, operator: n.operator as 'lt', value: number };
-    case 'date': return n.operator === 'within_days'
-      ? { type: 'date', target, operator: 'within_days', value: number }
-      : { type: 'date', target, operator: n.operator as 'before', value: n.value };
-    case 'text': return { type: 'text', target, operator: n.operator as 'contains', value: n.value, ...(n.caseSensitive ? { caseSensitive: true } : {}) };
+    case 'semantic':
+      return { type: 'semantic', target, prompt: n.prompt };
+    case 'exists':
+      return { type: 'exists', target, operator: n.operator as 'exists' };
+    case 'number':
+      return { type: 'number', target, operator: n.operator as 'lt', value: number };
+    case 'date':
+      return n.operator === 'within_days'
+        ? { type: 'date', target, operator: 'within_days', value: number }
+        : { type: 'date', target, operator: n.operator as 'before', value: n.value };
+    case 'text':
+      return { type: 'text', target, operator: n.operator as 'contains', value: n.value, ...(n.caseSensitive ? { caseSensitive: true } : {}) };
   }
 }
 
 export const depth = (n: Node): number => (isGroup(n) ? 1 + Math.max(0, ...n.children.map(depth)) : 1);
 export const canNest = (level: number, subtree: number): boolean => level - 1 + subtree + 1 <= MAX_CONDITION_DEPTH;
 
-export interface Operator { id: string; type: Condition['type']; operator: string; label: string }
+export interface Operator {
+  id: string;
+  type: Condition['type'];
+  operator: string;
+  label: string;
+}
 const make = (type: Condition['type'], operator: string, label: string): Operator => ({ id: `${type}:${operator}`, type, operator, label });
 const text = textOperators.map((o) => make('text', o, o === 'regex' ? 'matches regex' : o.replace('_', ' ')));
 const numberLabels = { lt: 'less than', lte: 'at most', gt: 'greater than', gte: 'at least', eq: 'equals number' };
@@ -77,8 +105,14 @@ export function operatorsFor(target: Target, collections: Collection[]): Operato
 }
 
 export const targetKinds: [Target['kind'], string][] = [
-  ['prompt', 'User prompts'], ['response', 'Assistant responses'], ['conversation', 'Full conversation'], ['metadata', 'Session metadata'],
-  ['project', 'Project'], ['repository', 'Repository'], ['tags', 'Tags'], ['field', 'Extracted item field'],
+  ['prompt', 'User prompts'],
+  ['response', 'Assistant responses'],
+  ['conversation', 'Full conversation'],
+  ['metadata', 'Session metadata'],
+  ['project', 'Project'],
+  ['repository', 'Repository'],
+  ['tags', 'Tags'],
+  ['field', 'Extracted item field'],
 ];
 
 export function makeTarget(kind: Target['kind'], collections: Collection[]): Target {
@@ -96,7 +130,13 @@ export const describeTarget = (t: Target): string =>
 const hasSemantic = (c: Condition): boolean =>
   c.type === 'and' || c.type === 'or' ? c.children.some(hasSemantic) : c.type === 'not' ? hasSemantic(c.child) : c.type === 'semantic';
 const semanticCount = (c: Condition): number =>
-  c.type === 'and' || c.type === 'or' ? c.children.reduce((n, x) => n + semanticCount(x), 0) : c.type === 'not' ? semanticCount(c.child) : c.type === 'semantic' ? 1 : 0;
+  c.type === 'and' || c.type === 'or'
+    ? c.children.reduce((n, x) => n + semanticCount(x), 0)
+    : c.type === 'not'
+      ? semanticCount(c.child)
+      : c.type === 'semantic'
+        ? 1
+        : 0;
 
 export const needsAi = (r: Pick<RuleDefinition, 'condition' | 'actions'>): boolean => hasSemantic(r.condition) || r.actions.some(usesAi);
 export const modelCalls = (r: Pick<RuleDefinition, 'condition' | 'actions'>): number => semanticCount(r.condition) + r.actions.filter(usesAi).length;

@@ -18,7 +18,10 @@ export function migrate(db: Db, dir: string): void {
   const applied = new Map(
     (db.prepare('SELECT name, checksum FROM __migrations').all() as { name: string; checksum: string }[]).map((m) => [m.name, m.checksum]),
   );
-  const files = fs.readdirSync(dir).filter((f) => f.endsWith('.sql')).sort();
+  const files = fs
+    .readdirSync(dir)
+    .filter((f) => f.endsWith('.sql'))
+    .sort();
   for (const name of applied.keys()) {
     if (!files.includes(name)) throw new Error(`Database has unknown migration ${name}; it was written by a newer version`);
   }

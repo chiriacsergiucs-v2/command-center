@@ -1,6 +1,7 @@
-import { newId, now, type Db } from './db.js';
+import { type Db, newId, now } from './db.js';
 
-export type JobType = 'process_session' | 'run_rule' | 'run_pipeline' | 'model_call' | 'execute_prompt' | 'reprocess' | 'aggregate' | 'export' | 'backup' | 'notify';
+export type JobType =
+  'process_session' | 'run_rule' | 'run_pipeline' | 'model_call' | 'execute_prompt' | 'reprocess' | 'aggregate' | 'export' | 'backup' | 'notify';
 
 export interface Job {
   id: string;
@@ -48,7 +49,19 @@ export function enqueue(db: Db, type: JobType, payload: unknown, options: Enqueu
       `INSERT OR IGNORE INTO jobs (id, type, status, payload_json, max_attempts, run_after, parent_job_id, depth, lineage_json, dedupe_key, created_at, updated_at)
        VALUES (?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
-    .run(id, type, JSON.stringify(payload), maxAttempts, new Date(Date.now() + delayMs).toISOString(), (parent ?? chain)?.id ?? null, depth, JSON.stringify(lineage), dedupeKey ?? null, at, at);
+    .run(
+      id,
+      type,
+      JSON.stringify(payload),
+      maxAttempts,
+      new Date(Date.now() + delayMs).toISOString(),
+      (parent ?? chain)?.id ?? null,
+      depth,
+      JSON.stringify(lineage),
+      dedupeKey ?? null,
+      at,
+      at,
+    );
   return result.changes === 1 ? id : null;
 }
 
@@ -57,15 +70,21 @@ export function recoverStaleJobs(db: Db): number {
   const stale = "status = 'running' AND (lease_until IS NULL OR lease_until < ?)";
   const cutoff = new Date(Date.now() - GRACE_MS).toISOString();
   return db.transaction(() => {
-    const dead = db.prepare(
-      `UPDATE jobs SET status = 'dead', lease_until = NULL, last_error = 'Interrupted with no attempts left', updated_at = ? WHERE ${stale} AND attempts >= max_attempts`,
-    ).run(now(), cutoff).changes;
+    const dead = db
+      .prepare(
+        `UPDATE jobs SET status = 'dead', lease_until = NULL, last_error = 'Interrupted with no attempts left', updated_at = ? WHERE ${stale} AND attempts >= max_attempts`,
+      )
+      .run(now(), cutoff).changes;
     return dead + db.prepare(`UPDATE jobs SET status = 'queued', lease_until = NULL, updated_at = ? WHERE ${stale}`).run(now(), cutoff).changes;
   })();
 }
 
 export function retryJob(db: Db, id: string): boolean {
-  return db.prepare("UPDATE jobs SET status = 'queued', attempts = 0, run_after = ?, last_error = NULL, updated_at = ? WHERE id = ? AND status IN ('failed','dead')").run(now(), now(), id).changes === 1;
+  return (
+    db
+      .prepare("UPDATE jobs SET status = 'queued', attempts = 0, run_after = ?, last_error = NULL, updated_at = ? WHERE id = ? AND status IN ('failed','dead')")
+      .run(now(), now(), id).changes === 1
+  );
 }
 
 interface JobRow {
@@ -120,18 +139,30 @@ export function createWorker(db: Db, handlers: Partial<Record<JobType, JobHandle
     const attemptNo = (db.prepare('SELECT COALESCE(MAX(attempt), 0) + 1 AS n FROM job_attempts WHERE job_id = ?').get(job.id) as { n: number }).n;
     db.transaction(() => {
       db.prepare('INSERT INTO job_attempts (id, job_id, attempt, started_at, finished_at, outcome, error) VALUES (?,?,?,?,?,?,?)').run(
-        newId(), job.id, attemptNo, startedAt, now(), error === undefined ? 'succeeded' : 'failed', message,
+        newId(),
+        job.id,
+        attemptNo,
+        startedAt,
+        now(),
+        error === undefined ? 'succeeded' : 'failed',
+        message,
       );
       if (error === undefined) {
         db.prepare("UPDATE jobs SET status = 'succeeded', lease_until = NULL, last_error = NULL, updated_at = ? WHERE id = ?").run(now(), job.id);
       } else if (error instanceof PermanentError || job.attempts >= job.maxAttempts) {
         db.prepare('UPDATE jobs SET status = ?, lease_until = NULL, last_error = ?, updated_at = ? WHERE id = ?').run(
-          error instanceof PermanentError ? 'failed' : 'dead', message, now(), job.id,
+          error instanceof PermanentError ? 'failed' : 'dead',
+          message,
+          now(),
+          job.id,
         );
       } else {
         const backoff = Math.min(60_000, 2000 * 2 ** (job.attempts - 1)) * (0.75 + Math.random() / 2);
         db.prepare("UPDATE jobs SET status = 'queued', lease_until = NULL, last_error = ?, run_after = ?, updated_at = ? WHERE id = ?").run(
-          message, new Date(Date.now() + backoff).toISOString(), now(), job.id,
+          message,
+          new Date(Date.now() + backoff).toISOString(),
+          now(),
+          job.id,
         );
       }
     })();

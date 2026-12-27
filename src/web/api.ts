@@ -4,7 +4,10 @@ export const setCsrfToken = (token: string | null): void => {
 };
 
 export class ApiError extends Error {
-  constructor(readonly status: number, message: string) {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
     super(message);
   }
 }
@@ -38,7 +41,11 @@ export async function apiStream(path: string, body: unknown, onEvent: (event: st
     buffer = blocks.pop()!;
     for (const block of blocks) {
       const lines = block.split('\n');
-      const field = (name: string) => lines.filter((l) => l.startsWith(`${name}: `)).map((l) => l.slice(name.length + 2)).join('\n');
+      const field = (name: string) =>
+        lines
+          .filter((l) => l.startsWith(`${name}: `))
+          .map((l) => l.slice(name.length + 2))
+          .join('\n');
       const data = field('data');
       if (data) onEvent(field('event'), JSON.parse(data));
     }

@@ -1,7 +1,7 @@
-import { useState, type FormEvent } from 'react';
+import { type FormEvent, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../../api';
-import { ErrorNotice, Skeleton, errorText, formatTime, useLoad } from './shared';
+import { ErrorNotice, errorText, formatTime, Skeleton, useLoad } from './shared';
 
 export interface SessionSummary {
   id: string;
@@ -69,19 +69,35 @@ function BulkBar({ ids, onDone }: { ids: string[]; onDone: (message: string) => 
     });
 
   return (
+    // biome-ignore lint/a11y/useSemanticElements: groups several forms and buttons; <fieldset> would add border and sizing styles
     <div className="card stack" role="group" aria-label="Bulk actions">
       <strong>{count} selected</strong>
       <form className="toolbar" onSubmit={addTag}>
-        <label>Tag<input value={tag} maxLength={60} onChange={(e) => setTag(e.target.value)} /></label>
-        <button type="submit" disabled={busy || !tag.trim()}>Add tag</button>
-        {!confirming && <button type="button" disabled={busy} onClick={() => setConfirming(true)}>Delete…</button>}
+        <label>
+          Tag
+          <input value={tag} maxLength={60} onChange={(e) => setTag(e.target.value)} />
+        </label>
+        <button type="submit" disabled={busy || !tag.trim()}>
+          Add tag
+        </button>
+        {!confirming && (
+          <button type="button" disabled={busy} onClick={() => setConfirming(true)}>
+            Delete…
+          </button>
+        )}
       </form>
       {confirming && (
+        // biome-ignore lint/a11y/useSemanticElements: an inline confirmation group, not a set of form fields, so <fieldset> does not fit
         <div className="confirm stack" role="group" aria-label="Confirm deleting selected sessions">
           <p>Delete {count}, with messages and revision history? This cannot be undone.</p>
           <div className="notice">
-            <button type="button" autoFocus disabled={busy} onClick={() => setConfirming(false)}>Cancel</button>
-            <button type="button" className="danger" disabled={busy} onClick={() => void remove()}>{busy ? 'Deleting…' : 'Delete permanently'}</button>
+            {/* biome-ignore lint/a11y/noAutofocus: focus moves to the confirmation the user just asked for */}
+            <button type="button" autoFocus disabled={busy} onClick={() => setConfirming(false)}>
+              Cancel
+            </button>
+            <button type="button" className="danger" disabled={busy} onClick={() => void remove()}>
+              {busy ? 'Deleting…' : 'Delete permanently'}
+            </button>
           </div>
         </div>
       )}
@@ -135,7 +151,11 @@ export function SessionList() {
       {label}
       <select value={params.get(key) ?? ''} onChange={(e) => set(key, e.target.value)}>
         <option value="">Any</option>
-        {values.map((v) => <option key={v} value={v}>{v}</option>)}
+        {values.map((v) => (
+          <option key={v} value={v}>
+            {v}
+          </option>
+        ))}
       </select>
     </label>
   );
@@ -148,13 +168,16 @@ export function SessionList() {
         <h1>Sessions</h1>
         <Link to="import">Import JSON</Link>
       </div>
-      <form role="search" className="toolbar" onSubmit={search}>
-        <label className="grow">
-          Search
-          <input key={params.get('q') ?? ''} name="q" type="search" maxLength={500} defaultValue={params.get('q') ?? ''} />
-        </label>
-        <button type="submit">Search</button>
-      </form>
+      <search>
+        <form className="toolbar" onSubmit={search}>
+          <label className="grow">
+            Search
+            <input key={params.get('q') ?? ''} name="q" type="search" maxLength={500} defaultValue={params.get('q') ?? ''} />
+          </label>
+          <button type="submit">Search</button>
+        </form>
+      </search>
+      {/* biome-ignore lint/a11y/useSemanticElements: a toolbar of filters; <fieldset> would add border and sizing styles */}
       <div className="toolbar" role="group" aria-label="Filters">
         {select('source', 'Source', filters.data?.sources ?? [])}
         {select('project', 'Project', filters.data?.projects ?? [])}
@@ -162,20 +185,34 @@ export function SessionList() {
         {select('workspace', 'Workspace', filters.data?.workspaces ?? [])}
         {select('tag', 'Tag', filters.data?.tags ?? [])}
         {select('status', 'Status', ['active', 'archived'])}
-        <label>From<input type="date" value={params.get('from') ?? ''} onChange={(e) => set('from', e.target.value)} /></label>
-        <label>To<input type="date" value={params.get('to') ?? ''} onChange={(e) => set('to', e.target.value)} /></label>
-        {filtered && <button type="button" onClick={() => setParams({})}>Clear filters</button>}
+        <label>
+          From
+          <input type="date" value={params.get('from') ?? ''} onChange={(e) => set('from', e.target.value)} />
+        </label>
+        <label>
+          To
+          <input type="date" value={params.get('to') ?? ''} onChange={(e) => set('to', e.target.value)} />
+        </label>
+        {filtered && (
+          <button type="button" onClick={() => setParams({})}>
+            Clear filters
+          </button>
+        )}
       </div>
       {filters.error && <ErrorNotice message={`Filters unavailable: ${filters.error}`} onRetry={filters.reload} />}
       {list.error && <ErrorNotice message={list.error} onRetry={list.reload} />}
       {!list.data && !list.error && <Skeleton />}
-      <p role="status" className="muted">{message}</p>
+      <p role="status" className="muted">
+        {message}
+      </p>
       {list.data && list.data.sessions.length === 0 && (
         <div className="card">
           {filtered || list.data.total > 0 ? (
             <>
               <p>No sessions match.</p>
-              <button type="button" onClick={() => setParams({})}>Show all sessions</button>
+              <button type="button" onClick={() => setParams({})}>
+                Show all sessions
+              </button>
             </>
           ) : (
             <>
@@ -207,14 +244,29 @@ export function SessionList() {
                 <div className="muted">
                   {[s.source, s.project, s.repo, s.status, `${s.message_count} messages`, formatTime(s.started_at)].filter(Boolean).join(' · ')}
                 </div>
-                {s.tags.length > 0 && <ul className="chips" aria-label="Tags">{s.tags.map((t) => <li key={t} className="chip">{t}</li>)}</ul>}
+                {s.tags.length > 0 && (
+                  <ul className="chips" aria-label="Tags">
+                    {s.tags.map((t) => (
+                      <li key={t} className="chip">
+                        {t}
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </li>
             ))}
           </ul>
+          {/* biome-ignore lint/a11y/useSemanticElements: the global nav element styles (sidebar, fixed bottom bar) would break this pager */}
           <div className="pager" role="navigation" aria-label="Pagination">
-            <button type="button" disabled={page <= 1} onClick={() => set('page', String(page - 1))}>Previous</button>
-            <span>Page {page} of {pages} ({list.data.total} sessions)</span>
-            <button type="button" disabled={page >= pages} onClick={() => set('page', String(page + 1))}>Next</button>
+            <button type="button" disabled={page <= 1} onClick={() => set('page', String(page - 1))}>
+              Previous
+            </button>
+            <span>
+              Page {page} of {pages} ({list.data.total} sessions)
+            </span>
+            <button type="button" disabled={page >= pages} onClick={() => set('page', String(page + 1))}>
+              Next
+            </button>
           </div>
         </>
       )}

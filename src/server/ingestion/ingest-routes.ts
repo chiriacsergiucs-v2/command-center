@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { ZodError } from 'zod';
 import type { AuthEnv } from '../auth.js';
-import { now, sha256, type Db } from '../db.js';
+import { type Db, now, sha256 } from '../db.js';
 import { AppError } from '../errors.js';
 import { clientAddress, rateLimiter } from '../rate-limit.js';
 import { ingestSession, recordEvent } from './ingest.js';

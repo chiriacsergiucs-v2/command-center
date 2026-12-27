@@ -1,6 +1,6 @@
-import { useState, type FormEvent } from 'react';
+import { type FormEvent, useState } from 'react';
 import { api, apiBlob } from '../../api';
-import { ErrorNotice, Skeleton, errorText, formatTime, useLoad } from '../sessions/shared';
+import { ErrorNotice, errorText, formatTime, Skeleton, useLoad } from '../sessions/shared';
 
 interface Backup {
   name: string;
@@ -37,14 +37,37 @@ function Download({ name }: { name: string }) {
     }
   }
 
-  if (!open) return <div><button type="button" aria-label={`Download ${name}`} onClick={() => setOpen(true)}>Download…</button></div>;
+  if (!open)
+    return (
+      <div>
+        <button type="button" aria-label={`Download ${name}`} onClick={() => setOpen(true)}>
+          Download…
+        </button>
+      </div>
+    );
   return (
     <form className="stack" aria-label={`Download ${name}`} onSubmit={(e) => void download(e)}>
-      <label>Password<input type="password" autoFocus value={password} autoComplete="current-password" onChange={(e) => setPassword(e.target.value)} /></label>
+      <label>
+        Password
+        {/* biome-ignore lint/a11y/noAutofocus: the user just opened this form, so focus moves to its first field */}
+        <input type="password" autoFocus value={password} autoComplete="current-password" onChange={(e) => setPassword(e.target.value)} />
+      </label>
       {error && <ErrorNotice message={error} />}
       <div className="notice">
-        <button type="button" disabled={busy} onClick={() => { setOpen(false); setPassword(''); setError(''); }}>Cancel</button>
-        <button type="submit" disabled={busy || !password}>{busy ? 'Downloading…' : 'Download'}</button>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => {
+            setOpen(false);
+            setPassword('');
+            setError('');
+          }}
+        >
+          Cancel
+        </button>
+        <button type="submit" disabled={busy || !password}>
+          {busy ? 'Downloading…' : 'Download'}
+        </button>
       </div>
     </form>
   );
@@ -74,8 +97,14 @@ function Backups() {
   return (
     <div className="stack">
       <h3>Backups</h3>
-      <div><button type="button" disabled={busy} onClick={() => void create()}>{busy ? 'Backing up…' : 'Back up now'}</button></div>
-      <p role="status" className="muted wrap">{message}</p>
+      <div>
+        <button type="button" disabled={busy} onClick={() => void create()}>
+          {busy ? 'Backing up…' : 'Back up now'}
+        </button>
+      </div>
+      <p role="status" className="muted wrap">
+        {message}
+      </p>
       {createError && <ErrorNotice message={createError} />}
       {error && <ErrorNotice message={error} onRetry={reload} />}
       {!data && !error && <Skeleton rows={2} />}
@@ -85,7 +114,9 @@ function Backups() {
           {data.backups.map((b) => (
             <li key={b.name} className="card wrap">
               <div>{b.name}</div>
-              <div className="muted">{size(b.size)} · {formatTime(b.createdAt)}</div>
+              <div className="muted">
+                {size(b.size)} · {formatTime(b.createdAt)}
+              </div>
               <Download name={b.name} />
             </li>
           ))}
@@ -123,16 +154,37 @@ function DeleteAll() {
     setError('');
   }
 
-  if (!open) return <div><button type="button" onClick={() => setOpen(true)}>Delete all data…</button></div>;
+  if (!open)
+    return (
+      <div>
+        <button type="button" onClick={() => setOpen(true)}>
+          Delete all data…
+        </button>
+      </div>
+    );
   return (
     <form className="confirm stack" aria-label="Delete all data" onSubmit={(e) => void remove(e)}>
-      <p>This deletes your account, sessions, collections, rules, prompts and tokens. Backup files are deleted too; only the audit log is kept. This cannot be undone.</p>
-      <label>Type DELETE to confirm<input autoFocus value={confirm} autoComplete="off" autoCapitalize="characters" onChange={(e) => setConfirm(e.target.value)} /></label>
-      <label>Password<input type="password" value={password} autoComplete="current-password" onChange={(e) => setPassword(e.target.value)} /></label>
+      <p>
+        This deletes your account, sessions, collections, rules, prompts and tokens. Backup files are deleted too; only the audit log is kept. This cannot be
+        undone.
+      </p>
+      <label>
+        Type DELETE to confirm
+        {/* biome-ignore lint/a11y/noAutofocus: focus moves to the confirmation the user just asked for */}
+        <input autoFocus value={confirm} autoComplete="off" autoCapitalize="characters" onChange={(e) => setConfirm(e.target.value)} />
+      </label>
+      <label>
+        Password
+        <input type="password" value={password} autoComplete="current-password" onChange={(e) => setPassword(e.target.value)} />
+      </label>
       {error && <ErrorNotice message={error} />}
       <div className="notice">
-        <button type="button" disabled={busy} onClick={close}>Cancel</button>
-        <button type="submit" className="danger" disabled={busy || confirm !== 'DELETE' || !password}>{busy ? 'Deleting…' : 'Delete everything'}</button>
+        <button type="button" disabled={busy} onClick={close}>
+          Cancel
+        </button>
+        <button type="submit" className="danger" disabled={busy || confirm !== 'DELETE' || !password}>
+          {busy ? 'Deleting…' : 'Delete everything'}
+        </button>
       </div>
     </form>
   );
@@ -142,7 +194,11 @@ export function Data() {
   return (
     <section className="stack" aria-labelledby="data-heading">
       <h2 id="data-heading">Data</h2>
-      <div><a className="button" href="/api/data/export" download>Download data export</a></div>
+      <div>
+        <a className="button" href="/api/data/export" download>
+          Download data export
+        </a>
+      </div>
       <Backups />
       <h3>Delete</h3>
       <DeleteAll />

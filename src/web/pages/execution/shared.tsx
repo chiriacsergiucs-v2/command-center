@@ -1,18 +1,41 @@
-import { useState, type FormEvent } from 'react';
+import { type FormEvent, useState } from 'react';
 import { api, apiStream } from '../../api';
 import { ErrorNote } from '../prompts/common';
 
 export interface Execution {
-  id: string; promptId: string | null; promptTitle?: string | null; promptVersion: number | null; parentExecutionId: string | null; model: string;
+  id: string;
+  promptId: string | null;
+  promptTitle?: string | null;
+  promptVersion: number | null;
+  parentExecutionId: string | null;
+  model: string;
   params: { system?: string; maxTokens: number; effort: string; thinking: string; temperature?: number };
-  originalInput: string; processedInput: string; status: string; stopReason: string | null; refusalCategory: string | null; output: string | null;
-  inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; costUsdMicros: number;
-  sessionId: string | null; startedAt: string; finishedAt: string | null;
+  originalInput: string;
+  processedInput: string;
+  status: string;
+  stopReason: string | null;
+  refusalCategory: string | null;
+  output: string | null;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  costUsdMicros: number;
+  sessionId: string | null;
+  startedAt: string;
+  finishedAt: string | null;
 }
 
 export const usd = (micros: number) => `$${(micros / 1e6).toFixed(4)}`;
 
-export interface Live { id: string | null; text: string; thinking: string; running: boolean; result: Execution | null; error: unknown }
+export interface Live {
+  id: string | null;
+  text: string;
+  thinking: string;
+  running: boolean;
+  result: Execution | null;
+  error: unknown;
+}
 const idle: Live = { id: null, text: '', thinking: '', running: false, result: null, error: null };
 
 /** One streaming turn at a time. */
@@ -62,9 +85,22 @@ export function Outcome({ execution }: { execution: Execution }) {
 export function LiveOutput({ live, onStop }: { live: Live; onStop: () => void }) {
   return (
     <section aria-label="Output">
-      {live.running && <button type="button" disabled={!live.id} onClick={onStop}>Stop</button>}
-      {live.thinking && <details><summary>Thinking</summary><pre className="ps-text card">{live.thinking}</pre></details>}
-      {(live.text || live.running) && <pre className="ps-text card" aria-live="polite">{live.text || 'Waiting for the model…'}</pre>}
+      {live.running && (
+        <button type="button" disabled={!live.id} onClick={onStop}>
+          Stop
+        </button>
+      )}
+      {live.thinking && (
+        <details>
+          <summary>Thinking</summary>
+          <pre className="ps-text card">{live.thinking}</pre>
+        </details>
+      )}
+      {(live.text || live.running) && (
+        <pre className="ps-text card" aria-live="polite">
+          {live.text || 'Waiting for the model…'}
+        </pre>
+      )}
       <ErrorNote error={live.error} />
     </section>
   );
@@ -80,8 +116,15 @@ export function ReplyBox({ disabled, onSend }: { disabled: boolean; onSend: (con
   };
   return (
     <form className="ps-form" onSubmit={(e) => void submit(e)}>
-      <label>Reply<textarea rows={3} value={content} onChange={(e) => setContent(e.target.value)} required /></label>
-      <div><button type="submit" disabled={disabled || !content.trim()}>Send</button></div>
+      <label>
+        Reply
+        <textarea rows={3} value={content} onChange={(e) => setContent(e.target.value)} required />
+      </label>
+      <div>
+        <button type="submit" disabled={disabled || !content.trim()}>
+          Send
+        </button>
+      </div>
     </form>
   );
 }

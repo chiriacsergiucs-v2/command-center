@@ -1,6 +1,6 @@
-import { useState, type ChangeEvent, type DragEvent } from 'react';
+import { type ChangeEvent, type DragEvent, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { sessionExportSchema, type ParsedSessionExport } from '../../../shared/session-export';
+import { type ParsedSessionExport, sessionExportSchema } from '../../../shared/session-export';
 import { api } from '../../api';
 import { ErrorNotice, errorText } from './shared';
 
@@ -26,7 +26,10 @@ async function read(file: File): Promise<Entry[]> {
     const name = Array.isArray(json) ? `${file.name} [${i + 1}]` : file.name;
     const parsed = sessionExportSchema.safeParse(raw);
     if (parsed.success) return { name, raw, data: parsed.data };
-    const problem = parsed.error.issues.slice(0, 3).map((x) => `${x.path.join('.') || 'document'}: ${x.message}`).join('; ');
+    const problem = parsed.error.issues
+      .slice(0, 3)
+      .map((x) => `${x.path.join('.') || 'document'}: ${x.message}`)
+      .join('; ');
     return { name, problem };
   });
 }
@@ -67,6 +70,7 @@ export function SessionImport() {
     <div className="stack">
       <Link to="/sessions">← All sessions</Link>
       <h1>Import sessions</h1>
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: drag and drop is an extra; the file input inside is the keyboard way */}
       <div
         className="card"
         onDragOver={(e: DragEvent) => e.preventDefault()}
@@ -91,12 +95,15 @@ export function SessionImport() {
         </label>
       </div>
       {error && <ErrorNotice message={error} />}
-      {entries.length === 0 ? <p className="muted">No file selected.</p> : (
+      {entries.length === 0 ? (
+        <p className="muted">No file selected.</p>
+      ) : (
         <>
           <ul className="plain-list" aria-live="polite">
             {entries.map((entry, i) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: read-only list replaced as a whole, never reordered; items can repeat so content is no key
               <li key={i} className="card wrap">
-                <strong>{entry.data ? entry.data.session.title ?? entry.data.session.external_id : entry.name}</strong>
+                <strong>{entry.data ? (entry.data.session.title ?? entry.data.session.external_id) : entry.name}</strong>
                 {entry.data && (
                   <div className="muted">
                     {entry.name} · {entry.data.source.id} · revision {entry.data.session.revision} · {entry.data.messages.length} messages
@@ -106,7 +113,12 @@ export function SessionImport() {
                 {entry.result && (
                   <div className={entry.result.ok ? undefined : 'error'}>
                     {entry.result.text}
-                    {entry.result.sessionId && <> — <Link to={`/sessions/${entry.result.sessionId}`}>Open</Link></>}
+                    {entry.result.sessionId && (
+                      <>
+                        {' '}
+                        — <Link to={`/sessions/${entry.result.sessionId}`}>Open</Link>
+                      </>
+                    )}
                   </div>
                 )}
               </li>

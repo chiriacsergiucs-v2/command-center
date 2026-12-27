@@ -8,6 +8,7 @@ export const formatTime = (value: string | null): string => (value ? new Date(va
 export function useLoad<T>(path: string) {
   const [state, setState] = useState<{ path: string; data: T | null; error: string }>({ path, data: null, error: '' });
   const [version, setVersion] = useState(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: version is not read; changing it is how reload() refetches
   useEffect(() => {
     let current = true;
     api<T>(path).then(
@@ -26,7 +27,10 @@ export function useLoad<T>(path: string) {
 export function Skeleton({ rows = 4 }: { rows?: number }) {
   return (
     <div role="status" aria-label="Loading" className="skeleton">
-      {Array.from({ length: rows }, (_, i) => <div key={i} />)}
+      {Array.from({ length: rows }, (_, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: identical static placeholders
+        <div key={i} />
+      ))}
     </div>
   );
 }
@@ -35,7 +39,11 @@ export function ErrorNotice({ message, onRetry }: { message: string; onRetry?: (
   return (
     <div className="notice" role="alert">
       <span className="error">{message}</span>
-      {onRetry && <button type="button" onClick={onRetry}>Try again</button>}
+      {onRetry && (
+        <button type="button" onClick={onRetry}>
+          Try again
+        </button>
+      )}
     </div>
   );
 }

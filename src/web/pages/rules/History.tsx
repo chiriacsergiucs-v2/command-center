@@ -2,10 +2,20 @@ import { Link } from 'react-router-dom';
 import { ErrorNote, useLoad } from '../collections/util';
 
 interface Run {
-  id: string; ruleVersion: number; sessionId: string; status: string;
-  result: unknown; error: string | null; startedAt: string | null; finishedAt: string | null;
+  id: string;
+  ruleVersion: number;
+  sessionId: string;
+  status: string;
+  result: unknown;
+  error: string | null;
+  startedAt: string | null;
+  finishedAt: string | null;
 }
-interface Version { version: number; createdAt: string; definition: unknown }
+interface Version {
+  version: number;
+  createdAt: string;
+  definition: unknown;
+}
 
 const when = (at: string | null) => (at ? new Date(at).toLocaleString() : 'not started');
 
@@ -15,7 +25,9 @@ export function RuleHistory({ ruleId }: { ruleId: string }) {
   return (
     <>
       <h2>Run history</h2>
-      <button type="button" onClick={runs.reload}>Refresh</button>
+      <button type="button" onClick={runs.reload}>
+        Refresh
+      </button>
       {runs.error && <ErrorNote error={runs.error} onRetry={runs.reload} />}
       {runs.data?.runs.length === 0 && <p>No runs yet.</p>}
       <ul className="plain-list">
@@ -38,7 +50,9 @@ export function RuleHistory({ ruleId }: { ruleId: string }) {
         {versions.data?.versions.map((v) => (
           <li key={v.version}>
             <details>
-              <summary>Version {v.version} · {when(v.createdAt)}</summary>
+              <summary>
+                Version {v.version} · {when(v.createdAt)}
+              </summary>
               <pre>{JSON.stringify(v.definition, null, 2)}</pre>
             </details>
           </li>

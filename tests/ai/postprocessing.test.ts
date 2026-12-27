@@ -1,8 +1,8 @@
 import { expect, test } from 'vitest';
 import { json, wants } from './fake-anthropic.js';
-import { app, disableSeededRules, useFake, userText } from './setup.js';
+import { app, disableSeededRules, startFake, userText } from './setup.js';
 
-const fake = await useFake();
+const fake = await startFake();
 
 async function quiet() {
   const t = await app();
@@ -16,8 +16,15 @@ const pipeline = async (t: App, name: string, trigger: string, steps: unknown[])
   expect(res.status, res.text).toBe(201);
   return res.body.pipeline.id as string;
 };
-const runs = async (t: App, id: string) => (await t.call(`/api/postprocessing/pipelines/${id}/runs`)).body.runs as
-  { status: string; error: string | null; runNo: number; sessionId: string; executionId: string | null; depth: number }[];
+const runs = async (t: App, id: string) =>
+  (await t.call(`/api/postprocessing/pipelines/${id}/runs`)).body.runs as {
+    status: string;
+    error: string | null;
+    runNo: number;
+    sessionId: string;
+    executionId: string | null;
+    depth: number;
+  }[];
 
 const prompt = async (t: App, title: string, body: string) => (await t.call('/api/prompts', 'POST', { title, body })).body.prompt.id as string;
 
@@ -31,7 +38,8 @@ test('R-10.1, R-10.4: ingest and execution pipelines run once per revision; a ma
   expect(await runs(t, onExecution)).toEqual([]);
   expect(fake.calls()).toEqual([]);
   expect(t.rows('SELECT kind, body FROM knowledge_records ORDER BY kind')).toEqual([
-    { kind: 'follow_up', body: 'order the parts' }, { kind: 'knowledge', body: 'Seen s1' },
+    { kind: 'follow_up', body: 'order the parts' },
+    { kind: 'knowledge', body: 'Seen s1' },
   ]);
 
   fake.state.responder = (body) => (wants(body).includes('summary') ? json({ summary: 'A short summary' }) : { text: 'Done.' });
@@ -68,7 +76,9 @@ async function ruleChain(t: App, length: number, loop: boolean) {
   const ids: string[] = [];
   for (let i = 0; i < length; i++) {
     const res = await t.call('/api/rules', 'POST', {
-      name: `r${i}`, condition: { type: 'exists', target: { kind: 'conversation' }, operator: 'exists' }, actions: [{ kind: 'notify', title: `r${i}` }],
+      name: `r${i}`,
+      condition: { type: 'exists', target: { kind: 'conversation' }, operator: 'exists' },
+      actions: [{ kind: 'notify', title: `r${i}` }],
     });
     ids.push(res.body.id as string);
   }
@@ -104,7 +114,10 @@ test('R-10.3: a pipeline step that needs the model calls nothing past the spend 
   const t = await quiet();
   const id = await pipeline(t, 'judge', 'ingest', [{ kind: 'evaluate', config: { criteria: 'accuracy' } }]);
   await t.call('/api/anthropic/settings', 'PUT', { monthlyLimitUsd: 0 });
-  await t.ingest('limited', [{ role: 'user', content: 'x' }, { role: 'assistant', content: 'y' }]);
+  await t.ingest('limited', [
+    { role: 'user', content: 'x' },
+    { role: 'assistant', content: 'y' },
+  ]);
   await t.drain();
   await t.call('/api/anthropic/key', 'DELETE');
   await t.ingest('nokey', [{ role: 'user', content: 'x' }]);

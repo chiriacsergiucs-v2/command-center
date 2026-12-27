@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { VARIABLE_NAME } from '../../shared/compose.js';
-import { COMPONENT_KINDS, SNIPPET_KINDS, type Component } from '../../shared/prompts.js';
+import { COMPONENT_KINDS, type Component, SNIPPET_KINDS } from '../../shared/prompts.js';
 
 export const id = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
 export const title = z.string().trim().min(1).max(200);

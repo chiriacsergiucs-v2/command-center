@@ -1,5 +1,5 @@
-import type { Page } from '../../pages';
 import { useSearchParams } from 'react-router-dom';
+import type { Page } from '../../pages';
 import { Query } from './Query';
 import { Contradictions, Decisions, Entities, Gaps, Records, Repeated, Trends, Unresolved } from './tabs';
 import './insights.css';
@@ -24,6 +24,7 @@ function Insights() {
     <div className="stack">
       <h1>Insights</h1>
       <Query />
+      {/* biome-ignore lint/a11y/useSemanticElements: a labelled group of buttons; <fieldset> is for form fields and brings border and sizing styles */}
       <div className="insight-tabs" role="group" aria-label="Insight views">
         {(Object.keys(tabs) as (keyof typeof tabs)[]).map((key) => (
           <button key={key} type="button" aria-current={key === current ? 'page' : undefined} onClick={() => setParams({ tab: key })}>

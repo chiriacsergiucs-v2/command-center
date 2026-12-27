@@ -1,4 +1,4 @@
-import { Hono, type Context } from 'hono';
+import { type Context, Hono } from 'hono';
 import { streamSSE } from 'hono/streaming';
 import { z } from 'zod';
 import type { AiProvider } from '../ai.js';
@@ -8,11 +8,19 @@ import type { AuthEnv } from '../auth.js';
 import type { Db } from '../db.js';
 import { AppError } from '../errors.js';
 import { deleteSession } from '../ingestion/store.js';
-import { rateLimiter } from '../rate-limit.js';
 import * as s from '../prompts/schemas.js';
+import { rateLimiter } from '../rate-limit.js';
 import {
-  cancelExecution, continueExecution, createExecution, executionInput, executionMessages, executionRow, recoverExecutions, runTurn, toExecution,
+  cancelExecution,
+  continueExecution,
+  createExecution,
   type ExecutionRow,
+  executionInput,
+  executionMessages,
+  executionRow,
+  recoverExecutions,
+  runTurn,
+  toExecution,
 } from './service.js';
 
 const RUNS_PER_MINUTE = 30;
@@ -41,15 +49,21 @@ export function executionModules(db: Db, ai: AiProvider): Module[] {
     });
 
   app.get('/', (c) => {
-    const query = z.object({
-      status: z.enum(['running', 'succeeded', 'failed', 'cancelled', 'refused']).optional(), promptId: s.id.optional(),
-      limit: z.coerce.number().int().min(1).max(200).default(50), offset: z.coerce.number().int().min(0).default(0),
-    }).parse(c.req.query());
-    const rows = db.prepare(
-      `SELECT e.*, p.title AS prompt_title FROM executions e LEFT JOIN prompts p ON p.id = e.prompt_id
+    const query = z
+      .object({
+        status: z.enum(['running', 'succeeded', 'failed', 'cancelled', 'refused']).optional(),
+        promptId: s.id.optional(),
+        limit: z.coerce.number().int().min(1).max(200).default(50),
+        offset: z.coerce.number().int().min(0).default(0),
+      })
+      .parse(c.req.query());
+    const rows = db
+      .prepare(
+        `SELECT e.*, p.title AS prompt_title FROM executions e LEFT JOIN prompts p ON p.id = e.prompt_id
        WHERE (@status IS NULL OR e.status = @status) AND (@promptId IS NULL OR e.prompt_id = @promptId)
        ORDER BY e.started_at DESC, e.id DESC LIMIT @limit OFFSET @offset`,
-    ).all({ ...query, status: query.status ?? null, promptId: query.promptId ?? null }) as (ExecutionRow & { prompt_title: string | null })[];
+      )
+      .all({ ...query, status: query.status ?? null, promptId: query.promptId ?? null }) as (ExecutionRow & { prompt_title: string | null })[];
     return c.json({ executions: rows.map((r) => ({ ...toExecution(r), promptTitle: r.prompt_title })) });
   });
 

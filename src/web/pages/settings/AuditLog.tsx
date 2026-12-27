@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ErrorNotice, Skeleton, formatTime, useLoad } from '../sessions/shared';
+import { ErrorNotice, formatTime, Skeleton, useLoad } from '../sessions/shared';
 
 interface Entry {
   id: string;
@@ -25,12 +25,24 @@ export function AuditLog() {
       <div className="toolbar">
         <label>
           Action type
-          <select value={group} onChange={(e) => { setGroup(e.target.value); setOffset(0); }}>
+          <select
+            value={group}
+            onChange={(e) => {
+              setGroup(e.target.value);
+              setOffset(0);
+            }}
+          >
             <option value="">All</option>
-            {GROUPS.map((g) => <option key={g} value={g}>{g}</option>)}
+            {GROUPS.map((g) => (
+              <option key={g} value={g}>
+                {g}
+              </option>
+            ))}
           </select>
         </label>
-        <button type="button" onClick={reload}>Refresh</button>
+        <button type="button" onClick={reload}>
+          Refresh
+        </button>
       </div>
       {error && <ErrorNotice message={error} onRetry={reload} />}
       {!data && !error && <Skeleton rows={3} />}
@@ -46,15 +58,22 @@ export function AuditLog() {
                   `by ${entry.actor}`,
                   entry.entity_type && `${entry.entity_type} ${entry.entity_id ?? ''}`,
                   entry.detail_json !== '{}' && entry.detail_json,
-                ].filter(Boolean).join(' · ')}
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
               </div>
             </li>
           ))}
         </ul>
       )}
+      {/* biome-ignore lint/a11y/useSemanticElements: the global nav element styles (sidebar, fixed bottom bar) would break this pager */}
       <div className="pager" role="navigation" aria-label="Audit log pages">
-        <button type="button" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE))}>Newer</button>
-        <button type="button" disabled={!data || data.entries.length < PAGE} onClick={() => setOffset(offset + PAGE)}>Older</button>
+        <button type="button" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE))}>
+          Newer
+        </button>
+        <button type="button" disabled={!data || data.entries.length < PAGE} onClick={() => setOffset(offset + PAGE)}>
+          Older
+        </button>
       </div>
     </section>
   );

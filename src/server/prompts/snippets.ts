@@ -3,13 +3,18 @@ import { z } from 'zod';
 import type { SnippetKind, Variable } from '../../shared/prompts.js';
 import { audit } from '../audit.js';
 import type { AuthEnv } from '../auth.js';
-import { newId, now, type Db } from '../db.js';
+import { type Db, newId, now } from '../db.js';
 import { AppError, notFound } from '../errors.js';
 import { ftsQuery, indexDoc, removeDoc } from '../search.js';
 import * as s from './schemas.js';
-import { checkComposition, flatten, toSnippet, usedBy, type SnippetRow } from './store.js';
+import { checkComposition, flatten, type SnippetRow, toSnippet, usedBy } from './store.js';
 
-export interface SnippetInput { kind: SnippetKind; title: string; body: string; parameters: Variable[] }
+export interface SnippetInput {
+  kind: SnippetKind;
+  title: string;
+  body: string;
+  parameters: Variable[];
+}
 
 const fields = z.object({ kind: s.snippetKind, title: s.title, body: s.body, parameters: s.variables.default([]) });
 
@@ -18,9 +23,20 @@ export function createSnippet(db: Db, actor: string, input: SnippetInput, snippe
     const at = now();
     const parameters = JSON.stringify(input.parameters);
     db.prepare('INSERT INTO snippets (id, kind, title, body, parameters_json, created_at, updated_at) VALUES (?,?,?,?,?,?,?)').run(
-      snippetId, input.kind, input.title, input.body, parameters, at, at,
+      snippetId,
+      input.kind,
+      input.title,
+      input.body,
+      parameters,
+      at,
+      at,
     );
-    db.prepare('INSERT INTO snippet_versions (snippet_id, version, body, parameters_json, created_at) VALUES (?,1,?,?,?)').run(snippetId, input.body, parameters, at);
+    db.prepare('INSERT INTO snippet_versions (snippet_id, version, body, parameters_json, created_at) VALUES (?,1,?,?,?)').run(
+      snippetId,
+      input.body,
+      parameters,
+      at,
+    );
     indexDoc(db, 'snippet', snippetId, input.title, input.body);
     audit(db, actor, 'snippet.create', 'snippet', snippetId);
   })();
@@ -40,10 +56,22 @@ function update(db: Db, actor: string, snippetId: string, input: SnippetInput): 
     const changed = before.body !== input.body || before.parameters_json !== parameters;
     const version = before.current_version + (changed ? 1 : 0);
     db.prepare('UPDATE snippets SET kind = ?, title = ?, body = ?, parameters_json = ?, current_version = ?, updated_at = ? WHERE id = ?').run(
-      input.kind, input.title, input.body, parameters, version, now(), snippetId,
+      input.kind,
+      input.title,
+      input.body,
+      parameters,
+      version,
+      now(),
+      snippetId,
     );
     if (changed) {
-      db.prepare('INSERT INTO snippet_versions (snippet_id, version, body, parameters_json, created_at) VALUES (?,?,?,?,?)').run(snippetId, version, input.body, parameters, now());
+      db.prepare('INSERT INTO snippet_versions (snippet_id, version, body, parameters_json, created_at) VALUES (?,?,?,?,?)').run(
+        snippetId,
+        version,
+        input.body,
+        parameters,
+        now(),
+      );
     }
     indexDoc(db, 'snippet', snippetId, input.title, input.body);
     audit(db, actor, 'snippet.update', 'snippet', snippetId, { version });
@@ -56,11 +84,13 @@ export function snippetRoutes(db: Db) {
   app.get('/', (c) => {
     const kind = c.req.query('kind');
     const match = ftsQuery(c.req.query('q') ?? '');
-    const rows = db.prepare(
-      `SELECT * FROM snippets WHERE (@kind IS NULL OR kind = @kind)
+    const rows = db
+      .prepare(
+        `SELECT * FROM snippets WHERE (@kind IS NULL OR kind = @kind)
        ${match ? "AND id IN (SELECT ref_id FROM search_fts WHERE kind = 'snippet' AND search_fts MATCH @match)" : ''}
        ORDER BY kind, title`,
-    ).all({ kind: kind || null, ...(match ? { match } : {}) }) as SnippetRow[];
+      )
+      .all({ kind: kind || null, ...(match ? { match } : {}) }) as SnippetRow[];
     return c.json({ snippets: rows.map(toSnippet) });
   });
 
@@ -78,18 +108,27 @@ export function snippetRoutes(db: Db) {
 
   app.get('/:id/versions', (c) => {
     row(db, c.req.param('id'));
-    const rows = db.prepare('SELECT version, body, parameters_json, created_at FROM snippet_versions WHERE snippet_id = ? ORDER BY version DESC').all(c.req.param('id')) as
-      { version: number; body: string; parameters_json: string; created_at: string }[];
-    return c.json({ versions: rows.map((r) => ({ version: r.version, body: r.body, parameters: JSON.parse(r.parameters_json) as Variable[], createdAt: r.created_at })) });
+    const rows = db
+      .prepare('SELECT version, body, parameters_json, created_at FROM snippet_versions WHERE snippet_id = ? ORDER BY version DESC')
+      .all(c.req.param('id')) as { version: number; body: string; parameters_json: string; created_at: string }[];
+    return c.json({
+      versions: rows.map((r) => ({ version: r.version, body: r.body, parameters: JSON.parse(r.parameters_json) as Variable[], createdAt: r.created_at })),
+    });
   });
 
   app.post('/:id/rollback', async (c) => {
     const { version } = z.object({ version: z.number().int().min(1) }).parse(await c.req.json());
     const current = row(db, c.req.param('id'));
     const old = db.prepare('SELECT body, parameters_json FROM snippet_versions WHERE snippet_id = ? AND version = ?').get(current.id, version) as
-      { body: string; parameters_json: string } | undefined;
+      | { body: string; parameters_json: string }
+      | undefined;
     if (!old) throw notFound('Snippet version');
-    update(db, c.get('userId'), current.id, { kind: current.kind as SnippetKind, title: current.title, body: old.body, parameters: JSON.parse(old.parameters_json) as Variable[] });
+    update(db, c.get('userId'), current.id, {
+      kind: current.kind as SnippetKind,
+      title: current.title,
+      body: old.body,
+      parameters: JSON.parse(old.parameters_json) as Variable[],
+    });
     return c.json({ snippet: toSnippet(row(db, current.id)) });
   });
 
@@ -112,8 +151,20 @@ export function snippetRoutes(db: Db) {
 export function groupRoutes(db: Db) {
   const app = new Hono<AuthEnv>();
   const input = z.object({ title: s.title, components: s.components });
-  interface Row { id: string; title: string; components_json: string; created_at: string; updated_at: string }
-  const toGroup = (r: Row) => ({ id: r.id, title: r.title, components: JSON.parse(r.components_json) as unknown, createdAt: r.created_at, updatedAt: r.updated_at });
+  interface Row {
+    id: string;
+    title: string;
+    components_json: string;
+    created_at: string;
+    updated_at: string;
+  }
+  const toGroup = (r: Row) => ({
+    id: r.id,
+    title: r.title,
+    components: JSON.parse(r.components_json) as unknown,
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
+  });
   const get = (groupId: string) => {
     const found = db.prepare('SELECT * FROM component_groups WHERE id = ?').get(groupId) as Row | undefined;
     if (!found) throw notFound('Component group');
@@ -132,24 +183,37 @@ export function groupRoutes(db: Db) {
   app.post('/', async (c) => {
     const data = await validate(await c.req.json());
     const groupId = newId();
-    db.prepare('INSERT INTO component_groups (id, title, components_json, created_at, updated_at) VALUES (?,?,?,?,?)').run(groupId, data.title, JSON.stringify(data.components), now(), now());
+    db.prepare('INSERT INTO component_groups (id, title, components_json, created_at, updated_at) VALUES (?,?,?,?,?)').run(
+      groupId,
+      data.title,
+      JSON.stringify(data.components),
+      now(),
+      now(),
+    );
     audit(db, c.get('userId'), 'component_group.create', 'component_group', groupId);
     return c.json({ group: get(groupId) }, 201);
   });
   app.put('/:id', async (c) => {
     const data = await validate(await c.req.json(), c.req.param('id'));
     get(c.req.param('id'));
-    db.prepare('UPDATE component_groups SET title = ?, components_json = ?, updated_at = ? WHERE id = ?').run(data.title, JSON.stringify(data.components), now(), c.req.param('id'));
+    db.prepare('UPDATE component_groups SET title = ?, components_json = ?, updated_at = ? WHERE id = ?').run(
+      data.title,
+      JSON.stringify(data.components),
+      now(),
+      c.req.param('id'),
+    );
     audit(db, c.get('userId'), 'component_group.update', 'component_group', c.req.param('id'));
     return c.json({ group: get(c.req.param('id')) });
   });
   app.delete('/:id', (c) => {
     get(c.req.param('id'));
     // Compositions hold a copy of the group; only an empty reference still depends on the original.
-    const referenced = db.prepare(
-      `SELECT 1 FROM prompt_composition_items i WHERE i.kind = 'group' AND i.ref_id = ?
+    const referenced = db
+      .prepare(
+        `SELECT 1 FROM prompt_composition_items i WHERE i.kind = 'group' AND i.ref_id = ?
        AND NOT EXISTS (SELECT 1 FROM prompt_composition_items child WHERE child.parent_item_id = i.id)`,
-    ).get(c.req.param('id'));
+      )
+      .get(c.req.param('id'));
     if (referenced) throw new AppError(409, 'Component group is used by prompts');
     db.prepare('DELETE FROM component_groups WHERE id = ?').run(c.req.param('id'));
     audit(db, c.get('userId'), 'component_group.delete', 'component_group', c.req.param('id'));

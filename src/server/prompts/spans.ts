@@ -1,4 +1,4 @@
-import { diffLines, diffWordsWithSpace, type Change } from 'diff';
+import { type Change, diffLines, diffWordsWithSpace } from 'diff';
 import { OPTIONAL_BLOCK } from '../../shared/compose.js';
 import type { DiffPart, ProtectedSpan } from '../../shared/prompts.js';
 import { AppError } from '../errors.js';
@@ -10,10 +10,11 @@ const overlaps = (a: { start: number; end: number }, b: { start: number; end: nu
 
 export function diffParts(before: string, after: string): DiffPart[] {
   if (before === after) return before ? [{ type: 'same', value: before }] : [];
-  const changes: Change[] =
-    diffWordsWithSpace(before, after, { timeout: 1000 }) ??
-    diffLines(before, after, { timeout: 1000 }) ??
-    [{ value: before, removed: true, added: false, count: 1 }, { value: after, added: true, removed: false, count: 1 }];
+  const changes: Change[] = diffWordsWithSpace(before, after, { timeout: 1000 }) ??
+    diffLines(before, after, { timeout: 1000 }) ?? [
+      { value: before, removed: true, added: false, count: 1 },
+      { value: after, added: true, removed: false, count: 1 },
+    ];
   return changes.map((c) => ({ type: c.added ? 'added' : c.removed ? 'removed' : 'same', value: c.value }));
 }
 

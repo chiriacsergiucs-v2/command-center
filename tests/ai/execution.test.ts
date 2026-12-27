@@ -2,14 +2,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test } from 'vitest';
 import { MODELS, sentKey } from './fake-anthropic.js';
-import { app, disableSeededRules, KEY, useFake } from './setup.js';
+import { app, disableSeededRules, KEY, startFake } from './setup.js';
 
-const fake = await useFake();
+const fake = await startFake();
 
 test('R-12.1: the key is encrypted at rest and never returned, exported or backed up in clear', async () => {
   const t = await app();
-  const stored = t.db.prepare("SELECT value_plain, value_encrypted FROM settings WHERE key = 'anthropic_api_key'").get() as
-    { value_plain: string | null; value_encrypted: Buffer };
+  const stored = t.db.prepare("SELECT value_plain, value_encrypted FROM settings WHERE key = 'anthropic_api_key'").get() as {
+    value_plain: string | null;
+    value_encrypted: Buffer;
+  };
   expect(stored.value_plain).toBeNull();
   expect(stored.value_encrypted.includes(Buffer.from(KEY))).toBe(false);
   // AES-256-GCM layout: 12 byte IV, 16 byte tag, ciphertext.
@@ -84,16 +86,31 @@ test('R-9.1, R-9.2, R-9.5: streams deltas, sends the parameters, and records usa
   fake.state.responder = () => ({ chunks: ['Hel', 'lo'], usage: { input_tokens: 1000, output_tokens: 500 } });
   const run = await t.stream('/api/executions', { text: 'Say hello', system: 'Be brief', effort: 'high', temperature: 0.5 });
   expect(run.events.map((e) => e.event)).toEqual(['start', 'delta', 'delta', 'done']);
-  expect(run.events.filter((e) => e.event === 'delta').map((e) => e.data.text).join('')).toBe('Hello');
+  expect(
+    run.events
+      .filter((e) => e.event === 'delta')
+      .map((e) => e.data.text)
+      .join(''),
+  ).toBe('Hello');
   // Opus 5.6: 4 USD input and 20 USD output per million tokens.
-  expect(run.execution).toMatchObject({ status: 'succeeded', output: 'Hello', inputTokens: 1000, outputTokens: 500, costUsdMicros: 14_000, stopReason: 'end_turn' });
+  expect(run.execution).toMatchObject({
+    status: 'succeeded',
+    output: 'Hello',
+    inputTokens: 1000,
+    outputTokens: 500,
+    costUsdMicros: 14_000,
+    stopReason: 'end_turn',
+  });
   const sent = fake.calls()[0]!.body;
   expect(sent).toMatchObject({ model: 'claude-opus-5-6', system: 'Be brief', output_config: { effort: 'high' } });
   // Temperature only where the model accepts it.
   expect(sent).not.toHaveProperty('temperature');
 
   const detail = await t.call(`/api/executions/${run.execution.id}`);
-  expect(detail.body.messages).toEqual([{ idx: 0, role: 'user', content: 'Say hello' }, { idx: 1, role: 'assistant', content: 'Hello' }]);
+  expect(detail.body.messages).toEqual([
+    { idx: 0, role: 'user', content: 'Say hello' },
+    { idx: 1, role: 'assistant', content: 'Hello' },
+  ]);
   expect((await t.call('/api/executions')).body.executions.map((e: { id: string }) => e.id)).toEqual([run.execution.id]);
   expect(t.rows('SELECT purpose, input_tokens, output_tokens, cost_usd_micros FROM api_usage')).toEqual([
     { purpose: 'execution', input_tokens: 1000, output_tokens: 500, cost_usd_micros: 14_000 },
@@ -108,7 +125,9 @@ test('R-9.3: a second turn sends the whole thread and accumulates usage', async 
   const second = await t.stream(`/api/executions/${first.execution.id}/messages`, { content: 'two' });
   expect(second.execution).toMatchObject({ status: 'succeeded', output: 'second answer', inputTokens: 200, outputTokens: 40 });
   expect(fake.calls()[1]!.body.messages).toEqual([
-    { role: 'user', content: 'one' }, { role: 'assistant', content: 'first answer' }, { role: 'user', content: 'two' },
+    { role: 'user', content: 'one' },
+    { role: 'assistant', content: 'first answer' },
+    { role: 'user', content: 'two' },
   ]);
 });
 
@@ -116,7 +135,9 @@ test('R-9.2: cancel aborts the call and keeps the partial output', async () => {
   const t = await app();
   fake.state.responder = () => ({ chunks: ['partial words'], hang: true });
   const response = await t.app.request('/api/executions', {
-    method: 'POST', headers: { cookie: t.cookie, 'x-csrf-token': t.csrfToken, 'content-type': 'application/json' }, body: JSON.stringify({ text: 'long task' }),
+    method: 'POST',
+    headers: { cookie: t.cookie, 'x-csrf-token': t.csrfToken, 'content-type': 'application/json' },
+    body: JSON.stringify({ text: 'long task' }),
   });
   const reader = response.body!.getReader();
   let seen = '';
@@ -181,7 +202,9 @@ test('R-9.7: an execution becomes a session that deterministic rules process wit
   await disableSeededRules(t.call);
   await t.call('/api/collections', 'POST', { slug: 'runs', name: 'Runs', fields: [{ key: 'ref', label: 'Ref', type: 'text' }] });
   const rule = await t.call('/api/rules', 'POST', {
-    name: 'keep migrations', scope: 'execution', condition: { type: 'text', target: { kind: 'conversation' }, operator: 'contains', value: 'migration' },
+    name: 'keep migrations',
+    scope: 'execution',
+    condition: { type: 'text', target: { kind: 'conversation' }, operator: 'contains', value: 'migration' },
     actions: [{ kind: 'add_item', collection: 'runs', title: 'Run {{title}}', values: { ref: '{{session_ref}}' } }],
   });
   expect(rule.status).toBe(201);
@@ -206,7 +229,10 @@ test('R-9.5: cache tokens are counted and an edited price applies to the next ca
   const t = await app();
   const price = await t.call('/api/anthropic/prices', 'PUT', { model: 'claude-opus-5-6', inputUsd: 10, outputUsd: 30, cacheReadUsd: 1, cacheWriteUsd: 12 });
   expect(price.status, price.text).toBe(200);
-  fake.state.responder = () => ({ text: 'ok', usage: { input_tokens: 100, output_tokens: 10, cache_read_input_tokens: 1000, cache_creation_input_tokens: 200 } });
+  fake.state.responder = () => ({
+    text: 'ok',
+    usage: { input_tokens: 100, output_tokens: 10, cache_read_input_tokens: 1000, cache_creation_input_tokens: 200 },
+  });
   const run = await t.stream('/api/executions', { text: 'priced' });
   expect(run.execution).toMatchObject({ cacheReadTokens: 1000, cacheWriteTokens: 200, costUsdMicros: 100 * 10 + 10 * 30 + 1000 * 1 + 200 * 12 });
 });
@@ -217,6 +243,7 @@ test('R-12.6: running and continuing an execution are audited', async () => {
   const first = await t.stream('/api/executions', { text: 'hi' });
   await t.stream(`/api/executions/${first.execution.id}/messages`, { content: 'again' });
   expect(t.rows('SELECT action FROM audit_log WHERE entity_id = ? ORDER BY rowid', first.execution.id)).toEqual([
-    { action: 'execution.run' }, { action: 'execution.continue' },
+    { action: 'execution.run' },
+    { action: 'execution.continue' },
   ]);
 });

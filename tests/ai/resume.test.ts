@@ -12,7 +12,8 @@ test('runs that waited for a key are queued again once when the key is saved (R-
   });
   expect(imported.status).toBe(201);
   await drain();
-  const runs = () => db.prepare('SELECT run_no, status, error FROM rule_runs ORDER BY run_no').all() as { run_no: number; status: string; error: string | null }[];
+  const runs = () =>
+    db.prepare('SELECT run_no, status, error FROM rule_runs ORDER BY run_no').all() as { run_no: number; status: string; error: string | null }[];
   expect(runs()).toMatchObject([{ run_no: 0, status: 'skipped' }]);
 
   // No drain after saving: nothing may reach the network in this test.

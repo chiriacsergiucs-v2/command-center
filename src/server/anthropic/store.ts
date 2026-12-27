@@ -2,7 +2,7 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:
 import fs from 'node:fs';
 import path from 'node:path';
 import { config } from '../config.js';
-import { now, type Db } from '../db.js';
+import { type Db, now } from '../db.js';
 
 export const DEFAULT_MODEL = 'claude-opus-5-6';
 const DEFAULT_MONTHLY_LIMIT_USD = 20;
@@ -94,7 +94,14 @@ export function spentThisMonthMicros(db: Db): number {
 
 // ---------- prices (R-9.5): versioned by effective_from ----------
 
-export interface Price { model: string; effectiveFrom: string; inputUsd: number; outputUsd: number; cacheReadUsd: number; cacheWriteUsd: number }
+export interface Price {
+  model: string;
+  effectiveFrom: string;
+  inputUsd: number;
+  outputUsd: number;
+  cacheReadUsd: number;
+  cacheWriteUsd: number;
+}
 
 /** USD per million tokens: input, output, cache read. Cache write is 1.25 x input. */
 const SEED: [string, number, number, number][] = [
@@ -120,25 +127,28 @@ export function prices(db: Db): Price[] {
       insertPrice(db, { model, effectiveFrom: '1970-01-01T00:00:00.000Z', inputUsd, outputUsd, cacheReadUsd, cacheWriteUsd: inputUsd * 1.25 });
     }
   }
-  return db.prepare(
-    `SELECT model, effective_from AS effectiveFrom, input_per_mtok_usd_micros / 1e6 AS inputUsd, output_per_mtok_usd_micros / 1e6 AS outputUsd,
+  return db
+    .prepare(
+      `SELECT model, effective_from AS effectiveFrom, input_per_mtok_usd_micros / 1e6 AS inputUsd, output_per_mtok_usd_micros / 1e6 AS outputUsd,
        cache_read_per_mtok_usd_micros / 1e6 AS cacheReadUsd, cache_write_per_mtok_usd_micros / 1e6 AS cacheWriteUsd
      FROM price_table p WHERE effective_from = (SELECT MAX(effective_from) FROM price_table q WHERE q.model = p.model AND q.effective_from <= ?)
      ORDER BY model`,
-  ).all(now()) as Price[];
+    )
+    .all(now()) as Price[];
 }
 
 /** A model without a price is charged at the dearest one, so it cannot slip under the limit. */
 export function priceFor(db: Db, model: string): Price {
   const all = prices(db);
-  return (
-    all.find((p) => p.model === model) ??
-    all.find((p) => model.startsWith(`${p.model}-`)) ??
-    all.reduce((a, b) => (b.outputUsd > a.outputUsd ? b : a))
-  );
+  return all.find((p) => p.model === model) ?? all.find((p) => model.startsWith(`${p.model}-`)) ?? all.reduce((a, b) => (b.outputUsd > a.outputUsd ? b : a));
 }
 
-export interface Usage { input: number; output: number; cacheRead: number; cacheWrite: number }
+export interface Usage {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+}
 
 /** USD per million tokens times tokens is micro-USD. */
 export const costMicros = (p: Price, u: Usage): number =>

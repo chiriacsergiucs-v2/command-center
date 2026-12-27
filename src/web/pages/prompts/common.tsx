@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { closestCenter, DndContext, KeyboardSensor, PointerSensor, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
+import { closestCenter, DndContext, type DragEndEvent, KeyboardSensor, PointerSensor, useSensor, useSensors } from '@dnd-kit/core';
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
+import { type ReactNode, useCallback, useEffect, useState } from 'react';
 import type { DiffPart } from '../../../shared/prompts.js';
-import { api, ApiError } from '../../api';
+import { ApiError, api } from '../../api';
 import './prompts.css';
 
 export const message = (e: unknown) => (e instanceof Error ? e.message : 'Request failed');
@@ -15,6 +15,7 @@ export const when = (iso: string) => new Date(iso).toLocaleString();
 export function useLoad<T>(path: string) {
   const [state, setState] = useState<{ path: string; data?: T; error?: string }>({ path });
   const [tick, setTick] = useState(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: tick is not read; changing it is how reload() refetches
   useEffect(() => {
     let live = true;
     api<T>(path).then(
@@ -55,7 +56,14 @@ export function ErrorNote({ error, retry }: { error: unknown; retry?: () => void
   return (
     <p className="error" role="alert">
       {typeof error === 'string' ? error : message(error)}
-      {retry && <> <button type="button" onClick={retry}>Retry</button></>}
+      {retry && (
+        <>
+          {' '}
+          <button type="button" onClick={retry}>
+            Retry
+          </button>
+        </>
+      )}
     </p>
   );
 }
@@ -69,16 +77,45 @@ export function KeyRequired() {
 }
 
 /** Two-step in-page confirmation. */
-export function Confirm({ children, question, confirmLabel = 'Confirm', onConfirm, disabled }: {
-  children: ReactNode; question: string; confirmLabel?: string; onConfirm: () => void; disabled?: boolean;
+export function Confirm({
+  children,
+  question,
+  confirmLabel = 'Confirm',
+  onConfirm,
+  disabled,
+}: {
+  children: ReactNode;
+  question: string;
+  confirmLabel?: string;
+  onConfirm: () => void;
+  disabled?: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  if (!open) return <button type="button" disabled={disabled} onClick={() => setOpen(true)}>{children}</button>;
+  if (!open)
+    return (
+      <button type="button" disabled={disabled} onClick={() => setOpen(true)}>
+        {children}
+      </button>
+    );
   return (
+    // biome-ignore lint/a11y/useSemanticElements: an inline confirmation group, not a set of form fields, so <fieldset> does not fit
     <span className="ps-confirm" role="group" aria-label={question}>
       <span>{question}</span>
-      <button type="button" className="primary" autoFocus onClick={() => { setOpen(false); onConfirm(); }}>{confirmLabel}</button>
-      <button type="button" onClick={() => setOpen(false)}>Cancel</button>
+      <button
+        type="button"
+        className="primary"
+        // biome-ignore lint/a11y/noAutofocus: focus moves to the confirmation the user just asked for
+        autoFocus
+        onClick={() => {
+          setOpen(false);
+          onConfirm();
+        }}
+      >
+        {confirmLabel}
+      </button>
+      <button type="button" onClick={() => setOpen(false)}>
+        Cancel
+      </button>
     </span>
   );
 }
@@ -88,6 +125,7 @@ export function DiffView({ parts, side }: { parts: DiffPart[]; side?: 'before' |
   return (
     <pre className="ps-text">
       {shown.map((p, i) =>
+        // biome-ignore lint/suspicious/noArrayIndexKey: diff parts are static text with no state and repeat, so position is their identity
         p.type === 'added' ? <ins key={i}>{p.value}</ins> : p.type === 'removed' ? <del key={i}>{p.value}</del> : <span key={i}>{p.value}</span>,
       )}
     </pre>
@@ -98,14 +136,31 @@ function SortableRow({ id, name, children }: { id: string; name: string; childre
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id });
   return (
     <li ref={setNodeRef} className="card ps-row" style={{ transform: CSS.Translate.toString(transform), transition, opacity: isDragging ? 0.6 : 1 }}>
-      <button type="button" className="ps-handle" ref={setActivatorNodeRef} {...attributes} {...listeners} aria-label={`Reorder ${name}. Press space, then arrow keys.`}>⠿</button>
+      <button
+        type="button"
+        className="ps-handle"
+        ref={setActivatorNodeRef}
+        {...attributes}
+        {...listeners}
+        aria-label={`Reorder ${name}. Press space, then arrow keys.`}
+      >
+        ⠿
+      </button>
       <div className="ps-grow">{children}</div>
     </li>
   );
 }
 
-export function SortableList<T extends { id: string }>({ items, onReorder, name, render }: {
-  items: T[]; onReorder: (items: T[]) => void; name: (item: T, index: number) => string; render: (item: T, index: number) => ReactNode;
+export function SortableList<T extends { id: string }>({
+  items,
+  onReorder,
+  name,
+  render,
+}: {
+  items: T[];
+  onReorder: (items: T[]) => void;
+  name: (item: T, index: number) => string;
+  render: (item: T, index: number) => ReactNode;
 }) {
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
@@ -121,7 +176,11 @@ export function SortableList<T extends { id: string }>({ items, onReorder, name,
     <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={end}>
       <SortableContext items={items.map((i) => i.id)} strategy={verticalListSortingStrategy}>
         <ol className="ps-list">
-          {items.map((item, i) => <SortableRow key={item.id} id={item.id} name={name(item, i)}>{render(item, i)}</SortableRow>)}
+          {items.map((item, i) => (
+            <SortableRow key={item.id} id={item.id} name={name(item, i)}>
+              {render(item, i)}
+            </SortableRow>
+          ))}
         </ol>
       </SortableContext>
     </DndContext>

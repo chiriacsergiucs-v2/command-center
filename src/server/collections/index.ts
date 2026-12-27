@@ -1,21 +1,40 @@
-import { Hono, type Context } from 'hono';
+import { type Context, Hono } from 'hono';
 import { z } from 'zod';
 import {
-  collectionPatchSchema, collectionSchema, fieldSchema, itemCreateSchema, itemPatchSchema, itemQuerySchema,
-  mergeSchema, slugSchema, statusSchema, viewSchema, type ItemQuery,
+  collectionPatchSchema,
+  collectionSchema,
+  fieldSchema,
+  type ItemQuery,
+  itemCreateSchema,
+  itemPatchSchema,
+  itemQuerySchema,
+  mergeSchema,
+  slugSchema,
+  statusSchema,
+  viewSchema,
 } from '../../shared/collections.js';
 import { sessionFilterSchema } from '../../shared/rules.js';
 import type { AiProvider } from '../ai.js';
 import type { Module } from '../app.js';
 import { audit } from '../audit.js';
 import type { AuthEnv } from '../auth.js';
-import { newId, now, type Db } from '../db.js';
+import { type Db, newId, now } from '../db.js';
 import { AppError, notFound } from '../errors.js';
-import { removeDoc } from '../search.js';
 import { reprocess } from '../rules/engine.js';
+import { removeDoc } from '../search.js';
 import {
-  createCollection, createItem, deleteItem, extractionSchema, findDuplicates, getCollection, getItem,
-  groupItems, mergeItems, selectItems, toCsv, updateItem,
+  createCollection,
+  createItem,
+  deleteItem,
+  extractionSchema,
+  findDuplicates,
+  getCollection,
+  getItem,
+  groupItems,
+  mergeItems,
+  selectItems,
+  toCsv,
+  updateItem,
 } from './service.js';
 import { createFromTemplate, templates } from './templates.js';
 
@@ -40,12 +59,14 @@ export function collectionModules(db: Db, ai: AiProvider): Module[] {
   const touch = (id: string) => db.prepare('UPDATE collections SET updated_at = ? WHERE id = ?').run(now(), id);
 
   app.get('/', (c) => {
-    const rows = db.prepare(
-      `SELECT c.id, c.slug, c.name, c.description, c.is_template_seed AS isTemplateSeed,
+    const rows = db
+      .prepare(
+        `SELECT c.id, c.slug, c.name, c.description, c.is_template_seed AS isTemplateSeed,
          (SELECT COUNT(*) FROM items i WHERE i.collection_id = c.id AND i.merged_into_id IS NULL) AS itemCount,
          (SELECT COUNT(*) FROM items i WHERE i.collection_id = c.id AND i.merged_into_id IS NULL AND i.reviewed = 0) AS unreviewedCount
        FROM collections c ORDER BY c.name`,
-    ).all();
+      )
+      .all();
     return c.json({ collections: rows });
   });
   app.get('/templates', (c) => c.json({ templates: Object.entries(templates).map(([id, t]) => ({ id, collection: t.collection })) }));
@@ -68,7 +89,12 @@ export function collectionModules(db: Db, ai: AiProvider): Module[] {
     const current = load(c);
     const next = { ...current, ...collectionPatchSchema.parse(await c.req.json()) };
     db.prepare('UPDATE collections SET name = ?, description = ?, extraction_instructions = ?, dedupe_key_fields = ?, updated_at = ? WHERE id = ?').run(
-      next.name, next.description ?? null, next.extractionInstructions ?? null, JSON.stringify(next.dedupeKeyFields), now(), current.id,
+      next.name,
+      next.description ?? null,
+      next.extractionInstructions ?? null,
+      JSON.stringify(next.dedupeKeyFields),
+      now(),
+      current.id,
     );
     audit(db, c.get('userId'), 'collection.update', 'collection', current.id);
     return c.json(getCollection(db, current.id));
@@ -78,7 +104,10 @@ export function collectionModules(db: Db, ai: AiProvider): Module[] {
     db.transaction(() => {
       for (const { id } of db.prepare('SELECT id FROM items WHERE collection_id = ?').all(collection.id) as { id: string }[]) removeDoc(db, 'item', id);
       // Linked rules would fail on every session without their collection.
-      db.prepare('UPDATE rules SET enabled = 0, updated_at = ? WHERE id IN (SELECT rule_id FROM collection_rules WHERE collection_id = ?)').run(now(), collection.id);
+      db.prepare('UPDATE rules SET enabled = 0, updated_at = ? WHERE id IN (SELECT rule_id FROM collection_rules WHERE collection_id = ?)').run(
+        now(),
+        collection.id,
+      );
       db.prepare('DELETE FROM collections WHERE id = ?').run(collection.id);
       audit(db, c.get('userId'), 'collection.delete', 'collection', collection.id, { slug: collection.slug });
     })();
@@ -96,8 +125,21 @@ export function collectionModules(db: Db, ai: AiProvider): Module[] {
     }
     db.transaction(() => {
       db.prepare('DELETE FROM collection_fields WHERE collection_id = ?').run(collection.id);
-      const insert = db.prepare('INSERT INTO collection_fields (id, collection_id, key, label, type, required, options_json, position) VALUES (?,?,?,?,?,?,?,?)');
-      fields.forEach((f, i) => insert.run(collection.fields.find((o) => o.key === f.key)?.id ?? newId(), collection.id, f.key, f.label, f.type, f.required ? 1 : 0, f.options ? JSON.stringify(f.options) : null, i));
+      const insert = db.prepare(
+        'INSERT INTO collection_fields (id, collection_id, key, label, type, required, options_json, position) VALUES (?,?,?,?,?,?,?,?)',
+      );
+      for (const [i, f] of fields.entries()) {
+        insert.run(
+          collection.fields.find((o) => o.key === f.key)?.id ?? newId(),
+          collection.id,
+          f.key,
+          f.label,
+          f.type,
+          f.required ? 1 : 0,
+          f.options ? JSON.stringify(f.options) : null,
+          i,
+        );
+      }
       touch(collection.id);
       audit(db, c.get('userId'), 'collection.fields', 'collection', collection.id);
     })();
@@ -108,12 +150,13 @@ export function collectionModules(db: Db, ai: AiProvider): Module[] {
     const { statuses } = z.object({ statuses: z.array(statusSchema).max(30) }).parse(await c.req.json());
     if (new Set(statuses.map((s) => s.key)).size !== statuses.length) throw new AppError(422, 'Status keys must be unique');
     db.transaction(() => {
-      for (const old of collection.statuses) if (!statuses.some((s) => s.key === old.key)) db.prepare('DELETE FROM collection_statuses WHERE id = ?').run(old.id);
+      for (const old of collection.statuses)
+        if (!statuses.some((s) => s.key === old.key)) db.prepare('DELETE FROM collection_statuses WHERE id = ?').run(old.id);
       const upsert = db.prepare(
         `INSERT INTO collection_statuses (id, collection_id, key, label, position, is_terminal) VALUES (?,?,?,?,?,?)
          ON CONFLICT (collection_id, key) DO UPDATE SET label = excluded.label, position = excluded.position, is_terminal = excluded.is_terminal`,
       );
-      statuses.forEach((s, i) => upsert.run(newId(), collection.id, s.key, s.label, i, s.isTerminal ? 1 : 0));
+      for (const [i, s] of statuses.entries()) upsert.run(newId(), collection.id, s.key, s.label, i, s.isTerminal ? 1 : 0);
       touch(collection.id);
       audit(db, c.get('userId'), 'collection.statuses', 'collection', collection.id);
     })();
@@ -121,21 +164,34 @@ export function collectionModules(db: Db, ai: AiProvider): Module[] {
   });
 
   app.get('/:id/views', (c) => {
-    const rows = db.prepare('SELECT id, name, layout, config_json FROM saved_views WHERE collection_id = ? ORDER BY name').all(load(c).id) as { id: string; name: string; layout: string; config_json: string }[];
+    const rows = db.prepare('SELECT id, name, layout, config_json FROM saved_views WHERE collection_id = ? ORDER BY name').all(load(c).id) as {
+      id: string;
+      name: string;
+      layout: string;
+      config_json: string;
+    }[];
     return c.json({ views: rows.map(({ config_json, ...v }) => ({ ...v, config: JSON.parse(config_json) as unknown })) });
   });
   app.post('/:id/views', async (c) => {
     const collection = load(c);
     const view = viewSchema.parse(await c.req.json());
     const id = newId();
-    db.prepare('INSERT INTO saved_views (id, collection_id, name, layout, config_json) VALUES (?,?,?,?,?)').run(id, collection.id, view.name, view.layout, JSON.stringify(view.config));
+    db.prepare('INSERT INTO saved_views (id, collection_id, name, layout, config_json) VALUES (?,?,?,?,?)').run(
+      id,
+      collection.id,
+      view.name,
+      view.layout,
+      JSON.stringify(view.config),
+    );
     audit(db, c.get('userId'), 'view.create', 'saved_view', id, { collectionId: collection.id });
     return c.json({ id, ...view }, 201);
   });
   app.put('/:id/views/:viewId', async (c) => {
     const view = viewSchema.parse(await c.req.json());
     const id = c.req.param('viewId');
-    const result = db.prepare('UPDATE saved_views SET name = ?, layout = ?, config_json = ? WHERE id = ? AND collection_id = ?').run(view.name, view.layout, JSON.stringify(view.config), id, load(c).id);
+    const result = db
+      .prepare('UPDATE saved_views SET name = ?, layout = ?, config_json = ? WHERE id = ? AND collection_id = ?')
+      .run(view.name, view.layout, JSON.stringify(view.config), id, load(c).id);
     if (!result.changes) throw notFound('View');
     audit(db, c.get('userId'), 'view.update', 'saved_view', id);
     return c.json({ id, ...view });
@@ -146,9 +202,15 @@ export function collectionModules(db: Db, ai: AiProvider): Module[] {
     return c.json({ ok: true });
   });
 
-  app.get('/:id/rules', (c) => c.json({
-    rules: db.prepare('SELECT r.id, r.name, r.enabled, r.version FROM collection_rules cr JOIN rules r ON r.id = cr.rule_id WHERE cr.collection_id = ? ORDER BY r.name').all(load(c).id),
-  }));
+  app.get('/:id/rules', (c) =>
+    c.json({
+      rules: db
+        .prepare(
+          'SELECT r.id, r.name, r.enabled, r.version FROM collection_rules cr JOIN rules r ON r.id = cr.rule_id WHERE cr.collection_id = ? ORDER BY r.name',
+        )
+        .all(load(c).id),
+    }),
+  );
   app.put('/:id/rules', async (c) => {
     const collection = load(c);
     const { ruleIds } = z.object({ ruleIds: z.array(z.string()).max(100) }).parse(await c.req.json());
@@ -166,7 +228,9 @@ export function collectionModules(db: Db, ai: AiProvider): Module[] {
   app.post('/:id/reprocess', async (c) => {
     const collection = load(c);
     const body = z.object({ filter: sessionFilterSchema.default({}), dryRun: z.boolean().default(false) }).parse(await c.req.json());
-    const ruleIds = (db.prepare('SELECT rule_id FROM collection_rules WHERE collection_id = ?').all(collection.id) as { rule_id: string }[]).map((r) => r.rule_id);
+    const ruleIds = (db.prepare('SELECT rule_id FROM collection_rules WHERE collection_id = ?').all(collection.id) as { rule_id: string }[]).map(
+      (r) => r.rule_id,
+    );
     return c.json(reprocess(db, ai, ruleIds, body.filter, body.dryRun));
   });
 
@@ -188,13 +252,20 @@ export function collectionModules(db: Db, ai: AiProvider): Module[] {
   app.get('/:id/items/:itemId', (c) => {
     const collection = load(c);
     const item = getItem(db, collection, c.req.param('itemId'));
-    const revisions = (db.prepare('SELECT version, data_json, actor, change_summary AS summary, created_at AS createdAt FROM item_revisions WHERE item_id = ? ORDER BY version DESC').all(item.id) as { data_json: string }[])
-      .map(({ data_json, ...r }) => ({ ...r, snapshot: JSON.parse(data_json) as unknown }));
-    const sources = db.prepare(
-      `SELECT id, session_id AS sessionId, message_id AS messageId, role, rule_run_id AS ruleRunId, field_key AS fieldKey,
+    const revisions = (
+      db
+        .prepare(
+          'SELECT version, data_json, actor, change_summary AS summary, created_at AS createdAt FROM item_revisions WHERE item_id = ? ORDER BY version DESC',
+        )
+        .all(item.id) as { data_json: string }[]
+    ).map(({ data_json, ...r }) => ({ ...r, snapshot: JSON.parse(data_json) as unknown }));
+    const sources = db
+      .prepare(
+        `SELECT id, session_id AS sessionId, message_id AS messageId, role, rule_run_id AS ruleRunId, field_key AS fieldKey,
          char_start AS charStart, char_end AS charEnd, excerpt, source_deleted AS sourceDeleted, created_at AS createdAt
        FROM item_sources WHERE item_id = ? ORDER BY created_at`,
-    ).all(item.id);
+      )
+      .all(item.id);
     return c.json({ item, revisions, sources });
   });
   app.patch('/:id/items/:itemId', async (c) => {

@@ -1,4 +1,4 @@
-import { now, type Db } from '../db.js';
+import { type Db, now } from '../db.js';
 import { indexDoc } from '../search.js';
 
 export function sessionTags(db: Db, sessionId: string): string[] {
@@ -60,15 +60,23 @@ const REMOVED = '- [removed: the source session was deleted]';
 
 /** Executions that only quoted the session as retrieved context stay, without the quoted text. */
 function redactRetrieved(db: Db, sessionId: string): void {
-  const rows = db.prepare(
-    'SELECT r.execution_id AS id, r.entry, e.session_id AS copy FROM execution_retrievals r JOIN executions e ON e.id = r.execution_id WHERE r.session_id = ?',
-  ).all(sessionId) as { id: string; entry: string; copy: string | null }[];
+  const rows = db
+    .prepare(
+      'SELECT r.execution_id AS id, r.entry, e.session_id AS copy FROM execution_retrievals r JOIN executions e ON e.id = r.execution_id WHERE r.session_id = ?',
+    )
+    .all(sessionId) as { id: string; entry: string; copy: string | null }[];
   for (const { id, entry, copy } of rows) {
     // The step log holds before and after texts and diffs of them, so it goes as a whole.
     db.prepare("UPDATE executions SET processed_input = replace(processed_input, ?, ?), transform_log_json = '[]' WHERE id = ?").run(entry, REMOVED, id);
     db.prepare('UPDATE execution_messages SET content = replace(content, ?, ?) WHERE execution_id = ?').run(entry, REMOVED, id);
-    const messages = db.prepare('SELECT id, content FROM messages WHERE session_id = ? AND instr(content, ?) > 0').all(copy, entry) as { id: string; content: string }[];
-    removeMessageDocs(db, messages.map((m) => m.id));
+    const messages = db.prepare('SELECT id, content FROM messages WHERE session_id = ? AND instr(content, ?) > 0').all(copy, entry) as {
+      id: string;
+      content: string;
+    }[];
+    removeMessageDocs(
+      db,
+      messages.map((m) => m.id),
+    );
     for (const message of messages) {
       const content = message.content.replaceAll(entry, () => REMOVED);
       db.prepare('UPDATE messages SET content = ? WHERE id = ?').run(content, message.id);
@@ -81,8 +89,10 @@ function redactRetrieved(db: Db, sessionId: string): void {
 
 /** Executions run on the session, or recorded as it, hold its text: they and their own sessions go too. */
 function deleteExecutionsOf(db: Db, sessionId: string): void {
-  const rows = db.prepare('SELECT id, session_id FROM executions WHERE session_id = ? OR source_session_id = ?').all(sessionId, sessionId) as
-    { id: string; session_id: string | null }[];
+  const rows = db.prepare('SELECT id, session_id FROM executions WHERE session_id = ? OR source_session_id = ?').all(sessionId, sessionId) as {
+    id: string;
+    session_id: string | null;
+  }[];
   for (const row of rows) {
     // Deleted before recursing, so no execution is visited twice.
     if (!db.prepare('DELETE FROM executions WHERE id = ?').run(row.id).changes) continue;
@@ -97,6 +107,9 @@ export function deleteSession(db: Db, sessionId: string): void {
   detachSources(db, messageIds, sessionId);
   removeMessageDocs(db, messageIds);
   db.prepare("DELETE FROM search_fts WHERE kind = 'session' AND ref_id = ?").run(sessionId);
-  db.prepare("UPDATE jobs SET status = 'cancelled', updated_at = ? WHERE status = 'queued' AND json_extract(payload_json, '$.sessionId') = ?").run(now(), sessionId);
+  db.prepare("UPDATE jobs SET status = 'cancelled', updated_at = ? WHERE status = 'queued' AND json_extract(payload_json, '$.sessionId') = ?").run(
+    now(),
+    sessionId,
+  );
   db.prepare('DELETE FROM sessions WHERE id = ?').run(sessionId);
 }

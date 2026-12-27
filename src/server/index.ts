@@ -1,6 +1,6 @@
 import { serve } from '@hono/node-server';
-import { config } from './config.js';
 import { backupIfDue } from './backup-schedule.js';
+import { config } from './config.js';
 import { openDb } from './db.js';
 import { buildServer } from './server.js';
 

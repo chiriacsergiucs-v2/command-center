@@ -39,7 +39,12 @@ function sandboxed(script: vm.Script, pattern: string, flags: string, input: str
 export const regexTest = (pattern: string, flags: string, input: string): boolean => sandboxed(testScript, pattern, flags, input) === true;
 export const regexMatches = (pattern: string, input: string): string[] => Array.from(sandboxed(matchScript, pattern, 'giu', input) as string[]);
 
-export interface Message { id: string; idx: number; role: 'user' | 'assistant' | 'system' | 'tool'; content: string }
+export interface Message {
+  id: string;
+  idx: number;
+  role: 'user' | 'assistant' | 'system' | 'tool';
+  content: string;
+}
 
 export interface SessionData {
   id: string;
@@ -52,23 +57,31 @@ export interface SessionData {
 }
 
 export function loadSession(db: Db, sessionId: string): SessionData | null {
-  const s = db.prepare(
-    `SELECT s.*, src.slug AS source_slug, p.name AS project_name, r.name AS repo_name, w.name AS workspace_name,
+  const s = db
+    .prepare(
+      `SELECT s.*, src.slug AS source_slug, p.name AS project_name, r.name AS repo_name, w.name AS workspace_name,
        EXISTS (SELECT 1 FROM executions e WHERE e.session_id = s.id) AS is_execution
      FROM sessions s JOIN sources src ON src.id = s.source_id
      LEFT JOIN projects p ON p.id = s.project_id LEFT JOIN projects r ON r.id = s.repo_id LEFT JOIN projects w ON w.id = s.workspace_id
      WHERE s.id = ? AND s.deleted_at IS NULL`,
-  ).get(sessionId) as Record<string, string | null> & { current_revision: number; is_execution: number } | undefined;
+    )
+    .get(sessionId) as (Record<string, string | null> & { current_revision: number; is_execution: number }) | undefined;
   if (!s) return null;
   const messages = db.prepare('SELECT id, idx, role, content FROM messages WHERE session_id = ? ORDER BY idx').all(sessionId) as Message[];
   const tags = (db.prepare('SELECT tag FROM session_tags WHERE session_id = ?').all(sessionId) as { tag: string }[]).map((t) => t.tag);
   const fields: Record<string, unknown[]> = {};
-  const items = db.prepare(
-    `SELECT DISTINCT i.id, i.data_json, c.slug FROM item_sources so JOIN items i ON i.id = so.item_id JOIN collections c ON c.id = i.collection_id
+  const items = db
+    .prepare(
+      `SELECT DISTINCT i.id, i.data_json, c.slug FROM item_sources so JOIN items i ON i.id = so.item_id JOIN collections c ON c.id = i.collection_id
      WHERE so.session_id = ? AND i.merged_into_id IS NULL`,
-  ).all(sessionId) as { data_json: string; slug: string }[];
+    )
+    .all(sessionId) as { data_json: string; slug: string }[];
   for (const item of items) {
-    for (const [key, value] of Object.entries(JSON.parse(item.data_json) as Record<string, unknown>)) (fields[`${item.slug}.${key}`] ??= []).push(value);
+    for (const [key, value] of Object.entries(JSON.parse(item.data_json) as Record<string, unknown>)) {
+      const name = `${item.slug}.${key}`;
+      fields[name] ??= [];
+      fields[name].push(value);
+    }
   }
   return {
     id: sessionId,
@@ -82,8 +95,16 @@ export function loadSession(db: Db, sessionId: string): SessionData | null {
       responses: messages.filter((m) => m.role === 'assistant').map((m) => m.content),
       conversation: messages.map((m) => m.content).join('\n\n'),
       metadata: {
-        title: s.title, status: s.status, source: s.source_slug, workspace: s.workspace_name, model: s.model, client_version: s.client_version,
-        started_at: s.started_at, ended_at: s.ended_at, updated_at: s.updated_at, message_count: messages.length,
+        title: s.title,
+        status: s.status,
+        source: s.source_slug,
+        workspace: s.workspace_name,
+        model: s.model,
+        client_version: s.client_version,
+        started_at: s.started_at,
+        ended_at: s.ended_at,
+        updated_at: s.updated_at,
+        message_count: messages.length,
       },
       project: s.project_name ?? null,
       repository: s.repo_name ?? null,
@@ -96,7 +117,10 @@ export function loadSession(db: Db, sessionId: string): SessionData | null {
 export function selectSessions(db: Db, filter: SessionFilter): { id: string; revision: number }[] {
   const where = ['s.deleted_at IS NULL'];
   const args: string[] = [];
-  const add = (sql: string, value: string) => { where.push(sql); args.push(value); };
+  const add = (sql: string, value: string) => {
+    where.push(sql);
+    args.push(value);
+  };
   if (filter.sessionIds) add('s.id IN (SELECT value FROM json_each(?))', JSON.stringify(filter.sessionIds));
   if (filter.source) {
     add('s.source_id IN (SELECT id FROM sources WHERE slug = ? OR id = ?)', filter.source);
@@ -108,5 +132,8 @@ export function selectSessions(db: Db, filter: SessionFilter): { id: string; rev
   if (filter.status) add('s.status = ?', filter.status);
   if (filter.from) add('s.started_at >= ?', filter.from);
   if (filter.to) add('s.started_at <= ?', filter.to);
-  return db.prepare(`SELECT s.id, s.current_revision AS revision FROM sessions s WHERE ${where.join(' AND ')} ORDER BY s.started_at`).all(...args) as { id: string; revision: number }[];
+  return db.prepare(`SELECT s.id, s.current_revision AS revision FROM sessions s WHERE ${where.join(' AND ')} ORDER BY s.started_at`).all(...args) as {
+    id: string;
+    revision: number;
+  }[];
 }

@@ -1,19 +1,39 @@
 import { z } from 'zod';
-import { entityKinds, type Action } from '../../shared/rules.js';
+import { type Action, entityKinds } from '../../shared/rules.js';
 import type { AiProvider } from '../ai.js';
-import { newId, now, type Db } from '../db.js';
+import { type Db, newId, now } from '../db.js';
 import { AppError, notFound } from '../errors.js';
-import { enqueue, PermanentError, type Job, type JobHandler } from '../jobs.js';
-import { loadSession, type SessionData } from '../rules/context.js';
+import { enqueue, type Job, type JobHandler, PermanentError } from '../jobs.js';
 import {
-  array, object, prepare, queuePrompt, quoted, quotedSchema, render, request, string, writeRecords,
-  type ActionEnv, type Apply, type ApplyEnv, type RecordKind,
+  type ActionEnv,
+  type Apply,
+  type ApplyEnv,
+  array,
+  object,
+  prepare,
+  queuePrompt,
+  quoted,
+  quotedSchema,
+  type RecordKind,
+  render,
+  request,
+  string,
+  writeRecords,
 } from '../rules/actions.js';
+import { loadSession, type SessionData } from '../rules/context.js';
 import { askJson, Skip, WAITING } from '../rules/model.js';
 
 export const POST_STEP_KINDS = [
-  'evaluate', 'extract', 'update_collections', 'structured_output', 'follow_ups',
-  'detect_incomplete', 'summarise', 'compare_outputs', 'trigger_prompt', 'create_record',
+  'evaluate',
+  'extract',
+  'update_collections',
+  'structured_output',
+  'follow_ups',
+  'detect_incomplete',
+  'summarise',
+  'compare_outputs',
+  'trigger_prompt',
+  'create_record',
 ] as const;
 export type PostStepKind = (typeof POST_STEP_KINDS)[number];
 
@@ -23,14 +43,29 @@ const instructions = z.string().max(4000).optional();
 export const postStepConfigs = {
   evaluate: z.object({ criteria: z.string().trim().min(1).max(4000) }),
   extract: z.object({
-    target: z.enum(['entities', 'decisions', 'questions']), mode,
-    entityKinds: z.array(z.enum(entityKinds)).default([]), pattern: z.string().max(500).optional(),
+    target: z.enum(['entities', 'decisions', 'questions']),
+    mode,
+    entityKinds: z.array(z.enum(entityKinds)).default([]),
+    pattern: z.string().max(500).optional(),
   }),
-  update_collections: z.object({ collection: z.string().min(1).max(60), mode, title: z.string().max(300).default('{{title}}'), values: z.record(z.string(), z.unknown()).default({}) }),
+  update_collections: z.object({
+    collection: z.string().min(1).max(60),
+    mode,
+    title: z.string().max(300).default('{{title}}'),
+    values: z.record(z.string(), z.unknown()).default({}),
+  }),
   structured_output: z.object({
     instructions: z.string().trim().min(1).max(4000),
-    fields: z.array(z.object({ key: z.string().regex(/^[A-Za-z_]\w{0,59}$/), type: z.enum(['string', 'number', 'boolean']).default('string'), description: z.string().max(500).optional() }))
-      .min(1).max(20),
+    fields: z
+      .array(
+        z.object({
+          key: z.string().regex(/^[A-Za-z_]\w{0,59}$/),
+          type: z.enum(['string', 'number', 'boolean']).default('string'),
+          description: z.string().max(500).optional(),
+        }),
+      )
+      .min(1)
+      .max(20),
   }),
   follow_ups: z.object({ mode }),
   detect_incomplete: z.object({ mode, requirements: z.array(z.string().trim().min(1).max(1000)).max(50).default([]) }),
@@ -43,11 +78,20 @@ export const postStepConfigs = {
 export const stepUsesAi = (kind: PostStepKind, config: unknown): boolean =>
   kind === 'evaluate' || kind === 'structured_output' || kind === 'compare_outputs' || (config as { mode?: string }).mode === 'ai';
 
-export interface PostStep { id: string; kind: PostStepKind; config: unknown; usesAi: boolean }
+export interface PostStep {
+  id: string;
+  kind: PostStepKind;
+  config: unknown;
+  usesAi: boolean;
+}
 
 export function postSteps(db: Db, pipelineId: string): PostStep[] {
-  const rows = db.prepare('SELECT id, kind, config_json, uses_ai FROM pipeline_steps WHERE pipeline_id = ? ORDER BY position').all(pipelineId) as
-    { id: string; kind: PostStepKind; config_json: string; uses_ai: number }[];
+  const rows = db.prepare('SELECT id, kind, config_json, uses_ai FROM pipeline_steps WHERE pipeline_id = ? ORDER BY position').all(pipelineId) as {
+    id: string;
+    kind: PostStepKind;
+    config_json: string;
+    uses_ai: number;
+  }[];
   return rows.map((r) => ({ id: r.id, kind: r.kind, config: JSON.parse(r.config_json) as unknown, usesAi: r.uses_ai === 1 }));
 }
 
@@ -58,16 +102,23 @@ function queueRun(db: Db, pipelineId: string, session: { id: string; revision: n
   return db.transaction(() => {
     const runId = newId();
     const executionId = (db.prepare('SELECT id FROM executions WHERE session_id = ?').get(session.id) as { id: string } | undefined)?.id ?? null;
-    const inserted = db.prepare(
-      `INSERT OR IGNORE INTO pipeline_runs (id, pipeline_id, session_id, session_revision, execution_id, run_no, depth, status) VALUES (?,?,?,?,?,?,?,'queued')`,
-    ).run(runId, pipelineId, session.id, session.revision, executionId, runNo, cause?.depth ?? 0).changes;
+    const inserted = db
+      .prepare(
+        `INSERT OR IGNORE INTO pipeline_runs (id, pipeline_id, session_id, session_revision, execution_id, run_no, depth, status) VALUES (?,?,?,?,?,?,?,'queued')`,
+      )
+      .run(runId, pipelineId, session.id, session.revision, executionId, runNo, cause?.depth ?? 0).changes;
     if (!inserted) return null;
-    const jobId = enqueue(db, 'run_pipeline', { runId }, {
-      chain: cause,
-      lineageKey: `pipeline:${pipelineId}:${session.id}:${session.revision}`,
-      dedupeKey: `run_pipeline:${pipelineId}:${session.id}:${session.revision}:${runNo}`,
-      maxAttempts: postSteps(db, pipelineId).some((s) => s.usesAi) ? 5 : 3,
-    });
+    const jobId = enqueue(
+      db,
+      'run_pipeline',
+      { runId },
+      {
+        chain: cause,
+        lineageKey: `pipeline:${pipelineId}:${session.id}:${session.revision}`,
+        dedupeKey: `run_pipeline:${pipelineId}:${session.id}:${session.revision}:${runNo}`,
+        maxAttempts: postSteps(db, pipelineId).some((s) => s.usesAi) ? 5 : 3,
+      },
+    );
     if (!jobId) finish(db, runId, 'failed', 'recursion guard: loop or depth limit reached');
     return runId;
   })();
@@ -77,9 +128,11 @@ function queueRun(db: Db, pipelineId: string, session: { id: string; revision: n
 export function triggerPipelines(db: Db, job: Job, sessionId: string, revision: number): void {
   const session = loadSession(db, sessionId);
   if (!session || session.revision !== revision) return;
-  const rows = db.prepare(
-    `SELECT id FROM pipelines WHERE stage = 'post' AND enabled = 1 AND (trigger = 'ingest' OR (trigger = 'execution_completed' AND ?)) ORDER BY created_at, id`,
-  ).all(session.isExecution ? 1 : 0) as { id: string }[];
+  const rows = db
+    .prepare(
+      `SELECT id FROM pipelines WHERE stage = 'post' AND enabled = 1 AND (trigger = 'ingest' OR (trigger = 'execution_completed' AND ?)) ORDER BY created_at, id`,
+    )
+    .all(session.isExecution ? 1 : 0) as { id: string }[];
   for (const { id } of rows) queueRun(db, id, session, 0, job);
 }
 
@@ -87,7 +140,8 @@ export function runManually(db: Db, pipelineId: string, sessionId: string): stri
   const session = loadSession(db, sessionId);
   if (!session) throw notFound('Session');
   return db.transaction(() => {
-    const { n } = db.prepare('SELECT COALESCE(MAX(run_no), 0) + 1 AS n FROM pipeline_runs WHERE pipeline_id = ? AND session_id = ? AND session_revision = ?')
+    const { n } = db
+      .prepare('SELECT COALESCE(MAX(run_no), 0) + 1 AS n FROM pipeline_runs WHERE pipeline_id = ? AND session_id = ? AND session_revision = ?')
       .get(pipelineId, sessionId, session.revision) as { n: number };
     return queueRun(db, pipelineId, session, n)!;
   })();
@@ -99,8 +153,17 @@ function finish(db: Db, runId: string, status: 'succeeded' | 'failed' | 'skipped
 
 // ---------- steps ----------
 
-interface Outcome { incomplete: number; refused: boolean }
-interface Context { env: ActionEnv; job: Job; runId: string; stepId: string; outcome: Outcome }
+interface Outcome {
+  incomplete: number;
+  refused: boolean;
+}
+interface Context {
+  env: ActionEnv;
+  job: Job;
+  runId: string;
+  stepId: string;
+  outcome: Outcome;
+}
 type Planned = (apply: ApplyEnv) => void;
 
 const items = z.array(quoted).max(50);
@@ -126,8 +189,16 @@ async function plan(ctx: Context, step: PostStep): Promise<Planned> {
     case 'evaluate': {
       const c = config as z.infer<typeof postStepConfigs.evaluate>;
       const result = await askJson(
-        env.db, env.ai, request(env, `Evaluate the assistant answers against these criteria and give a score from 0 to 10 with a short verdict.\nCriteria:\n${c.criteria}`, undefined, 'postprocess'),
-        object({ score: { type: 'number' }, verdict: string }), (raw) => z.object({ score: z.number().min(0).max(10), verdict: z.string().min(1).max(4000) }).parse(raw),
+        env.db,
+        env.ai,
+        request(
+          env,
+          `Evaluate the assistant answers against these criteria and give a score from 0 to 10 with a short verdict.\nCriteria:\n${c.criteria}`,
+          undefined,
+          'postprocess',
+        ),
+        object({ score: { type: 'number' }, verdict: string }),
+        (raw) => z.object({ score: z.number().min(0).max(10), verdict: z.string().min(1).max(4000) }).parse(raw),
       );
       return () => void records(env, 'evaluation', [{ text: `${result.score}/10: ${result.verdict}` }], { score: result.score });
     }
@@ -143,29 +214,40 @@ async function plan(ctx: Context, step: PostStep): Promise<Planned> {
     case 'structured_output': {
       const c = config as z.infer<typeof postStepConfigs.structured_output>;
       const shape = object(Object.fromEntries(c.fields.map((f) => [f.key, { type: f.type, ...(f.description ? { description: f.description } : {}) }])));
-      const checker = z.object(Object.fromEntries(c.fields.map((f) => [f.key, f.type === 'number' ? z.number() : f.type === 'boolean' ? z.boolean() : z.string().max(20_000)])));
+      const checker = z.object(
+        Object.fromEntries(c.fields.map((f) => [f.key, f.type === 'number' ? z.number() : f.type === 'boolean' ? z.boolean() : z.string().max(20_000)])),
+      );
       const output = await askJson(env.db, env.ai, request(env, c.instructions, undefined, 'postprocess'), shape, (raw) => checker.parse(raw));
       return () => void records(env, 'structured_output', [{ text: JSON.stringify(output).slice(0, 4000) }], { output });
     }
     case 'follow_ups': {
       const c = config as z.infer<typeof postStepConfigs.follow_ups>;
-      const found = c.mode === 'ai'
-        ? await listFromModel(env, 'List the follow-up actions this conversation calls for, each with its exact supporting quote.')
-        : session.messages.flatMap((m) => m.content.split('\n')).flatMap((line) => {
-          const match = FOLLOW_UP.exec(line);
-          return match ? [{ text: match[1]!.trim().slice(0, 4000), quote: line.trim().slice(0, 2000) }] : [];
-        }).slice(0, 50);
+      const found =
+        c.mode === 'ai'
+          ? await listFromModel(env, 'List the follow-up actions this conversation calls for, each with its exact supporting quote.')
+          : session.messages
+              .flatMap((m) => m.content.split('\n'))
+              .flatMap((line) => {
+                const match = FOLLOW_UP.exec(line);
+                return match ? [{ text: match[1]!.trim().slice(0, 4000), quote: line.trim().slice(0, 2000) }] : [];
+              })
+              .slice(0, 50);
       return () => void records(env, 'follow_up', found);
     }
     case 'detect_incomplete': {
       const c = config as z.infer<typeof postStepConfigs.detect_incomplete>;
       let found: z.infer<typeof items>;
       if (c.mode === 'ai') {
-        found = await listFromModel(env, `List the requirements the user asked for that the assistant answers do not satisfy. Return none if all are met.${c.requirements.length ? `\nAlso check these requirements:\n- ${c.requirements.join('\n- ')}` : ''}`);
+        found = await listFromModel(
+          env,
+          `List the requirements the user asked for that the assistant answers do not satisfy. Return none if all are met.${c.requirements.length ? `\nAlso check these requirements:\n- ${c.requirements.join('\n- ')}` : ''}`,
+        );
       } else {
         const answers = session.context.responses.join('\n').toLocaleLowerCase();
         found = c.requirements.filter((r) => !answers.includes(r.toLocaleLowerCase())).map((r) => ({ text: `Not found in the answers: ${r}` }));
-        const cut = env.db.prepare("SELECT 1 FROM executions WHERE session_id = ? AND stop_reason IN ('max_tokens','model_context_window_exceeded')").get(session.id);
+        const cut = env.db
+          .prepare("SELECT 1 FROM executions WHERE session_id = ? AND stop_reason IN ('max_tokens','model_context_window_exceeded')")
+          .get(session.id);
         if (cut) found.push({ text: 'The answer was cut off by the token limit' });
       }
       return () => {
@@ -179,13 +261,23 @@ async function plan(ctx: Context, step: PostStep): Promise<Planned> {
     }
     case 'compare_outputs': {
       const c = config as z.infer<typeof postStepConfigs.compare_outputs>;
-      const pair = env.db.prepare(
-        `SELECT p.output_text AS previous, e.output_text AS current FROM executions e JOIN executions p ON p.id = e.parent_execution_id WHERE e.session_id = ?`,
-      ).get(session.id) as { previous: string | null; current: string | null } | undefined;
+      const pair = env.db
+        .prepare(
+          `SELECT p.output_text AS previous, e.output_text AS current FROM executions e JOIN executions p ON p.id = e.parent_execution_id WHERE e.session_id = ?`,
+        )
+        .get(session.id) as { previous: string | null; current: string | null } | undefined;
       if (!pair) throw new Skip('no earlier execution to compare with');
       const text = await askJson(
-        env.db, env.ai, request(env, c.instructions || 'Compare the previous and the current output and describe what changed and which is better.', JSON.stringify(pair), 'postprocess'),
-        object({ comparison: string }), (raw) => z.object({ comparison: z.string().min(1).max(20_000) }).parse(raw).comparison,
+        env.db,
+        env.ai,
+        request(
+          env,
+          c.instructions || 'Compare the previous and the current output and describe what changed and which is better.',
+          JSON.stringify(pair),
+          'postprocess',
+        ),
+        object({ comparison: string }),
+        (raw) => z.object({ comparison: z.string().min(1).max(20_000) }).parse(raw).comparison,
       );
       return () => void records(env, 'comparison', [{ text }]);
     }
@@ -210,7 +302,8 @@ async function plan(ctx: Context, step: PostStep): Promise<Planned> {
 async function run(db: Db, ai: AiProvider, job: Job): Promise<void> {
   const { runId } = z.object({ runId: z.string() }).parse(job.payload);
   const row = db.prepare('SELECT pipeline_id, session_id, session_revision, execution_id, status FROM pipeline_runs WHERE id = ?').get(runId) as
-    { pipeline_id: string; session_id: string; session_revision: number; execution_id: string | null; status: string } | undefined;
+    | { pipeline_id: string; session_id: string; session_revision: number; execution_id: string | null; status: string }
+    | undefined;
   if (!row || row.status === 'succeeded' || row.status === 'skipped') return;
   const session = loadSession(db, row.session_id);
   if (!session) return finish(db, runId, 'skipped', 'session no longer exists');
@@ -223,8 +316,14 @@ async function run(db: Db, ai: AiProvider, job: Job): Promise<void> {
     for (const step of postSteps(db, row.pipeline_id)) {
       // Records are owned per step, so two steps of one kind do not overwrite each other.
       const env: ActionEnv = {
-        db, ai, session, ruleId: row.pipeline_id, runId: null, actor: `pipeline_run:${runId}`,
-        pipelineId: `${row.pipeline_id}:${step.id}`, executionId: row.execution_id ?? undefined,
+        db,
+        ai,
+        session,
+        ruleId: row.pipeline_id,
+        runId: null,
+        actor: `pipeline_run:${runId}`,
+        pipelineId: `${row.pipeline_id}:${step.id}`,
+        executionId: row.execution_id ?? undefined,
       };
       try {
         planned.push({ apply: await plan({ env, job, runId, stepId: step.id, outcome }, step), env });
@@ -234,7 +333,9 @@ async function run(db: Db, ai: AiProvider, job: Job): Promise<void> {
       }
     }
     db.transaction(() => {
-      const current = db.prepare('SELECT current_revision AS r FROM sessions WHERE id = ? AND deleted_at IS NULL').get(row.session_id) as { r: number } | undefined;
+      const current = db.prepare('SELECT current_revision AS r FROM sessions WHERE id = ? AND deleted_at IS NULL').get(row.session_id) as
+        | { r: number }
+        | undefined;
       if (current?.r !== row.session_revision) return finish(db, runId, 'skipped', 'superseded by a newer session revision');
       for (const { apply, env } of planned) apply({ ...env, job, trigger: () => 'not available in pipelines' });
       if (outcome.refused) reasons.push('recursion guard: loop or depth limit reached');
@@ -248,4 +349,7 @@ async function run(db: Db, ai: AiProvider, job: Job): Promise<void> {
   }
 }
 
-export const pipelineHandler = (db: Db, ai: AiProvider): JobHandler => (job) => run(db, ai, job);
+export const pipelineHandler =
+  (db: Db, ai: AiProvider): JobHandler =>
+  (job) =>
+    run(db, ai, job);

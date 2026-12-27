@@ -1,6 +1,6 @@
-import { useState, type FormEvent } from 'react';
+import { type FormEvent, useState } from 'react';
 import { api } from '../../api';
-import { ErrorNotice, Skeleton, errorText, useLoad } from '../sessions/shared';
+import { ErrorNotice, errorText, Skeleton, useLoad } from '../sessions/shared';
 
 function Timezone({ initial }: { initial: string }) {
   const [value, setValue] = useState(initial);
@@ -30,12 +30,20 @@ function Timezone({ initial }: { initial: string }) {
         <label>
           Time zone
           <select value={value} onChange={(e) => setValue(e.target.value)}>
-            {zones.map((z) => <option key={z} value={z}>{z}</option>)}
+            {zones.map((z) => (
+              <option key={z} value={z}>
+                {z}
+              </option>
+            ))}
           </select>
         </label>
-        <button type="submit" disabled={busy}>Save time zone</button>
+        <button type="submit" disabled={busy}>
+          Save time zone
+        </button>
       </form>
-      <p role="status" className="muted">{message}</p>
+      <p role="status" className="muted">
+        {message}
+      </p>
       {error && <ErrorNotice message={error} />}
     </>
   );
@@ -67,11 +75,21 @@ function Password() {
   return (
     <>
       <form className="toolbar" onSubmit={(e) => void save(e)}>
-        <label>Current password<input name="current" type="password" required autoComplete="current-password" /></label>
-        <label>New password<input name="next" type="password" required minLength={10} maxLength={200} autoComplete="new-password" /></label>
-        <button type="submit" disabled={busy}>{busy ? 'Changing…' : 'Change password'}</button>
+        <label>
+          Current password
+          <input name="current" type="password" required autoComplete="current-password" />
+        </label>
+        <label>
+          New password
+          <input name="next" type="password" required minLength={10} maxLength={200} autoComplete="new-password" />
+        </label>
+        <button type="submit" disabled={busy}>
+          {busy ? 'Changing…' : 'Change password'}
+        </button>
       </form>
-      <p role="status" className="muted">{message}</p>
+      <p role="status" className="muted">
+        {message}
+      </p>
       {error && <ErrorNotice message={error} />}
     </>
   );

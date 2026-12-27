@@ -41,12 +41,12 @@ Options: `--session <id>`, `--no-tools`, `--archived`, `--force`, `--dry-run`, `
 **Read this before pushing:** nothing is redacted. Prompts, replies and (unless `--no-tools`) tool
 inputs and results are sent as they are, including any secret that appeared in them.
 
-| Transcript | Message role |
-|---|---|
-| `user` text, and prompts typed while Claude was busy | `user` |
-| `assistant` text (blocks of one reply are joined) | `assistant` |
-| `tool_use` blocks, input cut at 2,000 characters | `tool` |
-| `tool_result` blocks, cut at 4,000 characters | `tool` |
+| Transcript                                           | Message role |
+| ---------------------------------------------------- | ------------ |
+| `user` text, and prompts typed while Claude was busy | `user`       |
+| `assistant` text (blocks of one reply are joined)    | `assistant`  |
+| `tool_use` blocks, input cut at 2,000 characters     | `tool`       |
+| `tool_result` blocks, cut at 4,000 characters        | `tool`       |
 
 Left out: thinking, subagent (`isSidechain`) lines, meta lines, compaction summaries, other
 attachments. Images and documents become `[image]` / `[document]`. A message over 200 KB is cut.

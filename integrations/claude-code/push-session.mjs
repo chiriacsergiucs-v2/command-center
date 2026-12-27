@@ -66,7 +66,10 @@ const clipBytes = (text) => {
   const bytes = Buffer.from(text);
   if (bytes.length <= MAX_CONTENT_BYTES) return text;
   // Leave room for the marker; drop a character cut in half.
-  return `${bytes.subarray(0, MAX_CONTENT_BYTES - 64).toString().replace(/\uFFFD+$/, '')}\n[truncated to 200 KB]`;
+  return `${bytes
+    .subarray(0, MAX_CONTENT_BYTES - 64)
+    .toString()
+    .replace(/\uFFFD+$/, '')}\n[truncated to 200 KB]`;
 };
 const iso = (value) => (value && !Number.isNaN(Date.parse(value)) ? new Date(value).toISOString() : null);
 const blocksOf = (content) => (typeof content === 'string' ? [{ type: 'text', text: content }] : Array.isArray(content) ? content : []);
@@ -150,7 +153,10 @@ function convert(file, { tools }) {
 }
 
 function buildSession(file, messages, info, { archived }) {
-  const firstPrompt = messages.find((m) => m.role === 'user')?.content.split('\n').find((l) => l.trim());
+  const firstPrompt = messages
+    .find((m) => m.role === 'user')
+    ?.content.split('\n')
+    .find((l) => l.trim());
   const title = info.title || info.aiTitle || firstPrompt?.trim().slice(0, 120) || null;
   return {
     external_id: (info.sessionId || path.basename(file, '.jsonl')).slice(0, 200),

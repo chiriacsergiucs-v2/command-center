@@ -2,7 +2,18 @@ import { z } from 'zod';
 
 export const MAX_CONDITION_DEPTH = 8;
 
-export const metadataKeys = ['title', 'status', 'source', 'workspace', 'model', 'client_version', 'started_at', 'ended_at', 'updated_at', 'message_count'] as const;
+export const metadataKeys = [
+  'title',
+  'status',
+  'source',
+  'workspace',
+  'model',
+  'client_version',
+  'started_at',
+  'ended_at',
+  'updated_at',
+  'message_count',
+] as const;
 
 export const targetSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('prompt') }),
@@ -48,13 +59,24 @@ export const conditionSchema: z.ZodType<Condition> = z.lazy(() =>
       z.object({ type: z.enum(['and', 'or']), children: z.array(conditionSchema).min(1).max(50) }),
       z.object({ type: z.literal('not'), child: conditionSchema }),
       z
-        .object({ type: z.literal('text'), target: targetSchema, operator: z.enum(textOperators), value: z.string().min(1).max(1000), caseSensitive: z.boolean().optional() })
+        .object({
+          type: z.literal('text'),
+          target: targetSchema,
+          operator: z.enum(textOperators),
+          value: z.string().min(1).max(1000),
+          caseSensitive: z.boolean().optional(),
+        })
         .refine((c) => c.operator !== 'regex' || validRegex(c.value), 'Invalid regular expression'),
       z.object({ type: z.literal('exists'), target: targetSchema, operator: z.enum(['exists', 'not_exists']) }),
       z.object({ type: z.literal('number'), target: targetSchema, operator: z.enum(numberOperators), value: z.number() }),
       z.object({ type: z.literal('semantic'), target: targetSchema, prompt: z.string().trim().min(1).max(4000) }),
     ]),
-    z.object({ type: z.literal('date'), target: targetSchema, operator: z.enum(['before', 'after']), value: z.string().refine((v) => !Number.isNaN(Date.parse(v)), 'Invalid date') }),
+    z.object({
+      type: z.literal('date'),
+      target: targetSchema,
+      operator: z.enum(['before', 'after']),
+      value: z.string().refine((v) => !Number.isNaN(Date.parse(v)), 'Invalid date'),
+    }),
     z.object({ type: z.literal('date'), target: targetSchema, operator: z.literal('within_days'), value: z.number().min(0).max(36_500) }),
   ]),
 );
@@ -74,7 +96,8 @@ export const entityKinds = ['product', 'organisation', 'person', 'topic', 'techn
 export const actionSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('add_item'), mode, collection, title: z.string().max(300).default('{{title}}'), values, status: z.string().max(60).optional() }),
   z.object({
-    kind: z.literal('extract_entities'), mode,
+    kind: z.literal('extract_entities'),
+    mode,
     entityKinds: z.array(z.enum(entityKinds)).default([]),
     /** deterministic: every match (first capture group if any) becomes an entity of entityKinds[0] */
     pattern: z.string().max(500).refine(validRegex, 'Invalid regular expression').optional(),
@@ -129,7 +152,13 @@ export interface EvalContext {
 /** null means unknown: a semantic leaf that has not been classified. */
 export type Verdict = boolean | null;
 
-export interface Trace { type: Condition['type']; result: Verdict; operator?: string; target?: Target; children?: Trace[] }
+export interface Trace {
+  type: Condition['type'];
+  result: Verdict;
+  operator?: string;
+  target?: Target;
+  children?: Trace[];
+}
 
 export interface EvalHooks {
   /** Supplied by the server so user patterns run under a time limit. */
@@ -140,14 +169,22 @@ export interface EvalHooks {
 
 export function targetValues(target: Target, ctx: EvalContext): unknown[] {
   switch (target.kind) {
-    case 'prompt': return ctx.prompts;
-    case 'response': return ctx.responses;
-    case 'conversation': return ctx.conversation ? [ctx.conversation] : [];
-    case 'metadata': return [ctx.metadata[target.key]];
-    case 'project': return [ctx.project];
-    case 'repository': return [ctx.repository];
-    case 'tags': return ctx.tags;
-    case 'field': return ctx.fields[`${target.collection}.${target.field}`] ?? [];
+    case 'prompt':
+      return ctx.prompts;
+    case 'response':
+      return ctx.responses;
+    case 'conversation':
+      return ctx.conversation ? [ctx.conversation] : [];
+    case 'metadata':
+      return [ctx.metadata[target.key]];
+    case 'project':
+      return [ctx.project];
+    case 'repository':
+      return [ctx.repository];
+    case 'tags':
+      return ctx.tags;
+    case 'field':
+      return ctx.fields[`${target.collection}.${target.field}`] ?? [];
   }
 }
 
@@ -176,19 +213,20 @@ export function evaluate(condition: Condition, ctx: EvalContext, hooks: EvalHook
   const found = targetValues(condition.target, ctx).flat().filter(present);
   let result: boolean;
   if (condition.type === 'exists') {
-    result = (found.length > 0) === (condition.operator === 'exists');
+    result = found.length > 0 === (condition.operator === 'exists');
   } else if (condition.type === 'number') {
     const want = condition.value;
-    result = found.map(asNumber).some((n) =>
-      ({ lt: n < want, lte: n <= want, gt: n > want, gte: n >= want, eq: n === want })[condition.operator]);
+    result = found.map(asNumber).some((n) => ({ lt: n < want, lte: n <= want, gt: n > want, gte: n >= want, eq: n === want })[condition.operator]);
   } else if (condition.type === 'date') {
     const now = hooks.now ?? Date.now();
-    result = found.map((v) => Date.parse(asText(v))).some((t) => {
-      if (Number.isNaN(t)) return false;
-      if (condition.operator === 'within_days') return t <= now + 86_400_000 && now - t <= condition.value * 86_400_000;
-      const want = Date.parse(condition.value);
-      return condition.operator === 'before' ? t < want : t > want;
-    });
+    result = found
+      .map((v) => Date.parse(asText(v)))
+      .some((t) => {
+        if (Number.isNaN(t)) return false;
+        if (condition.operator === 'within_days') return t <= now + 86_400_000 && now - t <= condition.value * 86_400_000;
+        const want = Date.parse(condition.value);
+        return condition.operator === 'before' ? t < want : t > want;
+      });
   } else {
     const fold = (s: string) => (condition.caseSensitive ? s : s.toLocaleLowerCase());
     const want = fold(condition.value);

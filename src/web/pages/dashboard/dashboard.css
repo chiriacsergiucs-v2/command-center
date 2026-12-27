@@ -1,20 +1,83 @@
-.dash-grid { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); align-items: start; }
-.dash-widget { display: flex; flex-direction: column; gap: 8px; }
-.dash-head { display: flex; align-items: center; gap: 8px; }
-.dash-head h1, .dash-head h2 { flex: 1; min-width: 0; overflow-wrap: anywhere; margin: 0; }
-.dash-head h2 { font-size: 1.05rem; }
-.dash-handle { cursor: grab; touch-action: none; }
-.dash-controls { display: flex; flex-wrap: wrap; gap: 6px; }
-.dash-body { max-height: calc(var(--h) * 180px); overflow-y: auto; min-width: 0; }
-.dash-entry { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: space-between; }
-.dash-entry > div { flex: 1 1 160px; }
-.dash-check { display: flex; align-items: center; gap: 6px; }
-.toolbar .dash-check input { width: auto; }
-.dash-figure { font-size: 2rem; font-weight: 600; }
-.dash-meter meter { width: 100%; }
-@media (max-width: 640px) { .dash-wide { display: none; } }
-@media (min-width: 641px) {
-  .dash-grid { grid-template-columns: repeat(12, minmax(0, 1fr)); }
-  .dash-widget { grid-column: span var(--w); }
+.dash-grid {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
 }
-@media (min-width: 641px) and (max-width: 1023px) { .dash-widget { grid-column: span max(var(--w), 6); } }
+.dash-widget {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.dash-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.dash-head h1,
+.dash-head h2 {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+.dash-head h2 {
+  font-size: 1.05rem;
+}
+.dash-handle {
+  cursor: grab;
+  touch-action: none;
+}
+.dash-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.dash-body {
+  max-height: calc(var(--h) * 180px);
+  overflow-y: auto;
+  min-width: 0;
+}
+.dash-entry {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  justify-content: space-between;
+}
+.dash-entry > div {
+  flex: 1 1 160px;
+}
+.dash-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.toolbar .dash-check input {
+  width: auto;
+}
+.dash-figure {
+  font-size: 2rem;
+  font-weight: 600;
+}
+.dash-meter meter {
+  width: 100%;
+}
+@media (max-width: 640px) {
+  .dash-wide {
+    display: none;
+  }
+}
+@media (min-width: 641px) {
+  .dash-grid {
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+  }
+  .dash-widget {
+    grid-column: span var(--w);
+  }
+}
+@media (min-width: 641px) and (max-width: 1023px) {
+  .dash-widget {
+    grid-column: span max(var(--w), 6);
+  }
+}

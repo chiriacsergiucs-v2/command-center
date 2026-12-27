@@ -6,7 +6,7 @@ import { processingRoutes } from './processing.js';
 import { sessionRoutes } from './sessions.js';
 import { tokenRoutes } from './tokens.js';
 
-export { ingestSession, type IngestActor, type IngestResult } from './ingest.js';
+export { type IngestActor, type IngestResult, ingestSession } from './ingest.js';
 
 export function ingestionModules(db: Db): Module[] {
   return [

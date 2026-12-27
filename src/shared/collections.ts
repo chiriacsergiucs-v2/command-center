@@ -34,7 +34,8 @@ export type FieldOptions = z.infer<typeof fieldOptionsSchema>;
 export const fieldSchema = z
   .object({ key, label, type: z.enum(fieldTypes), required: z.boolean().default(false), options: fieldOptionsSchema.nullish() })
   .superRefine((f, ctx) => {
-    if ((f.type === 'enum' || f.type === 'multi_select') && !f.options?.values?.length) ctx.addIssue({ code: 'custom', message: `${f.type} needs options.values` });
+    if ((f.type === 'enum' || f.type === 'multi_select') && !f.options?.values?.length)
+      ctx.addIssue({ code: 'custom', message: `${f.type} needs options.values` });
     if (f.type === 'list' && !f.options?.fields?.length) ctx.addIssue({ code: 'custom', message: 'list needs options.fields' });
   });
 export type FieldInput = z.infer<typeof fieldSchema>;
@@ -111,14 +112,44 @@ export const itemPatchSchema = z.object({
 });
 export const mergeSchema = z.object({ loserId: z.string().min(1), version: z.number().int().min(1).optional() });
 
-export interface Field { id: string; key: string; label: string; type: FieldType; required: boolean; options: FieldOptions | null; position: number }
-export interface Status { id: string; key: string; label: string; position: number; isTerminal: boolean }
+export interface Field {
+  id: string;
+  key: string;
+  label: string;
+  type: FieldType;
+  required: boolean;
+  options: FieldOptions | null;
+  position: number;
+}
+export interface Status {
+  id: string;
+  key: string;
+  label: string;
+  position: number;
+  isTerminal: boolean;
+}
 export interface Collection {
-  id: string; slug: string; name: string; description: string | null; extractionInstructions: string | null;
-  isTemplateSeed: boolean; dedupeKeyFields: string[]; createdAt: string; updatedAt: string;
-  fields: Field[]; statuses: Status[];
+  id: string;
+  slug: string;
+  name: string;
+  description: string | null;
+  extractionInstructions: string | null;
+  isTemplateSeed: boolean;
+  dedupeKeyFields: string[];
+  createdAt: string;
+  updatedAt: string;
+  fields: Field[];
+  statuses: Status[];
 }
 export interface Item {
-  id: string; collectionId: string; status: string | null; title: string; data: Record<string, unknown>;
-  mergedIntoId: string | null; reviewed: boolean; version: number; createdAt: string; updatedAt: string;
+  id: string;
+  collectionId: string;
+  status: string | null;
+  title: string;
+  data: Record<string, unknown>;
+  mergedIntoId: string | null;
+  reviewed: boolean;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
 }

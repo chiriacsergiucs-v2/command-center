@@ -11,9 +11,11 @@ type App = Awaited<ReturnType<typeof testApp>>;
 
 async function importSession(app: App, external: string, revision = 1, content = 'hello') {
   const res = await app.call('/api/import', 'POST', {
-    schema: 'session-export/v1', source: { id: 'm' },
+    schema: 'session-export/v1',
+    source: { id: 'm' },
     session: { external_id: external, revision, status: 'active', started_at: '2026-07-01T10:00:00Z' },
-    messages: [{ index: 0, role: 'user', content }], mode: 'full',
+    messages: [{ index: 0, role: 'user', content }],
+    mode: 'full',
   });
   expect(res.status).toBeLessThan(300);
   await app.drain();
@@ -27,18 +29,29 @@ const matchAll = { type: 'exists', target: { kind: 'conversation' }, operator: '
 
 async function collectionWithRule(app: App, kind: 'add_item' | 'update_item' = 'add_item') {
   await onlyRules(app);
-  const col = (await app.call('/api/collections', 'POST', {
-    slug: 'c', name: 'C', dedupeKeyFields: [],
-    fields: [
-      { key: 'note', label: 'Note', type: 'text' }, { key: 'other', label: 'Other', type: 'text' },
-      { key: 'tags', label: 'Tags', type: 'multi_select', options: { values: ['a', 'b', 'c'] } },
-    ],
-    statuses: [{ key: 'open', label: 'Open' }, { key: 'done', label: 'Done' }],
-  })).body;
-  const rule = (await app.call('/api/rules', 'POST', {
-    name: 'r', condition: matchAll,
-    actions: [{ kind, collection: 'c', title: 'T', status: 'open', values: { note: 'auto', other: 'found', tags: ['a', 'b'] } }],
-  })).body;
+  const col = (
+    await app.call('/api/collections', 'POST', {
+      slug: 'c',
+      name: 'C',
+      dedupeKeyFields: [],
+      fields: [
+        { key: 'note', label: 'Note', type: 'text' },
+        { key: 'other', label: 'Other', type: 'text' },
+        { key: 'tags', label: 'Tags', type: 'multi_select', options: { values: ['a', 'b', 'c'] } },
+      ],
+      statuses: [
+        { key: 'open', label: 'Open' },
+        { key: 'done', label: 'Done' },
+      ],
+    })
+  ).body;
+  const rule = (
+    await app.call('/api/rules', 'POST', {
+      name: 'r',
+      condition: matchAll,
+      actions: [{ kind, collection: 'c', title: 'T', status: 'open', values: { note: 'auto', other: 'found', tags: ['a', 'b'] } }],
+    })
+  ).body;
   const items = async () => (await app.call(`/api/collections/${col.id}/items`)).body;
   const reprocess = async () => {
     expect((await app.call(`/api/rules/${rule.id}/reprocess`, 'POST', { filter: {} })).status).toBe(200);
@@ -54,7 +67,10 @@ describe('hand edits win over automation (R-5.6, R-5.12)', () => {
     await importSession(app, 's1');
     const [item] = (await items()).items;
     const patched = await app.call(`/api/collections/${col.id}/items/${item.id}`, 'PATCH', {
-      version: item.version, status: 'done', data: { note: 'my correction', other: null, tags: ['b'] }, reviewed: true,
+      version: item.version,
+      status: 'done',
+      data: { note: 'my correction', other: null, tags: ['b'] },
+      reviewed: true,
     });
     expect(patched.status).toBe(200);
 
@@ -78,9 +94,14 @@ describe('hand edits win over automation (R-5.6, R-5.12)', () => {
     const [item] = (await items()).items;
     await app.call(`/api/collections/${col.id}/items/${item.id}`, 'PATCH', { version: item.version, data: { note: 'mine' } });
     const current = (await app.call(`/api/rules/${rule.id}`)).body;
-    expect((await app.call(`/api/rules/${rule.id}`, 'PUT', {
-      ...current, actions: [{ kind: 'update_item', collection: 'c', values: { note: 'newer', other: 'fresh' } }],
-    })).status).toBe(200);
+    expect(
+      (
+        await app.call(`/api/rules/${rule.id}`, 'PUT', {
+          ...current,
+          actions: [{ kind: 'update_item', collection: 'c', values: { note: 'newer', other: 'fresh' } }],
+        })
+      ).status,
+    ).toBe(200);
     await reprocess();
     expect((await items()).items[0].data).toMatchObject({ note: 'mine', other: 'fresh' });
   });
@@ -121,9 +142,16 @@ describe('audit (R-12.6)', () => {
     await app.call('/api/dashboard/layout', 'DELETE');
     const actions = (app.db.prepare('SELECT action FROM audit_log').all() as { action: string }[]).map((r) => r.action);
     for (const action of [
-      'component_group.create', 'component_group.update', 'component_group.delete', 'view.create', 'view.update', 'view.delete',
-      'dashboard.layout_update', 'dashboard.layout_reset',
-    ]) expect(actions).toContain(action);
+      'component_group.create',
+      'component_group.update',
+      'component_group.delete',
+      'view.create',
+      'view.update',
+      'view.delete',
+      'dashboard.layout_update',
+      'dashboard.layout_reset',
+    ])
+      expect(actions).toContain(action);
   });
 });
 

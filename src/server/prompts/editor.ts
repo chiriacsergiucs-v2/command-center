@@ -5,8 +5,8 @@ import type { Variable } from '../../shared/prompts.js';
 import type { AiProvider } from '../ai.js';
 import type { AuthEnv } from '../auth.js';
 import type { Db } from '../db.js';
-import { aiLimit } from '../rate-limit.js';
 import { AppError } from '../errors.js';
+import { aiLimit } from '../rate-limit.js';
 import * as s from './schemas.js';
 import { createSnippet } from './snippets.js';
 import { diffParts, normaliseSpans, optionalRanges, splice, touchesSpan } from './spans.js';
@@ -69,7 +69,11 @@ async function propose(ai: AiProvider, version: Version, start: number, end: num
   const original = version.body.slice(start, end);
   return {
     proposal: {
-      baseVersion: version.version, start, end, original, replacement,
+      baseVersion: version.version,
+      start,
+      end,
+      original,
+      replacement,
       body: version.body.slice(0, start) + replacement + version.body.slice(end),
       diff: diffParts(original, replacement),
     },
@@ -86,9 +90,17 @@ export function editorRoutes(db: Db, ai: AiProvider) {
     const version = select(db, promptId(c), input);
     if (touchesSpan(optionalRanges(version.body), input.start, input.end)) throw new AppError(409, 'Optional text cannot be locked');
     const spans = normaliseSpans(version.body, [...version.protectedSpans, { start: input.start, end: input.end, reason: input.reason }]);
-    const saved = saveVersion(db, c.get('userId'), promptId(c), input.version, {
-      protectedSpans: spans, changeSummary: 'Locked text',
-    }, 'prompt.lock');
+    const saved = saveVersion(
+      db,
+      c.get('userId'),
+      promptId(c),
+      input.version,
+      {
+        protectedSpans: spans,
+        changeSummary: 'Locked text',
+      },
+      'prompt.lock',
+    );
     return c.json({ version: saved }, 201);
   });
 
@@ -97,7 +109,8 @@ export function editorRoutes(db: Db, ai: AiProvider) {
     const version = select(db, promptId(c), input);
     if (!touchesSpan(version.protectedSpans, input.start, input.end)) throw new AppError(422, 'Selection is not protected');
     const saved = saveVersion(db, c.get('userId'), promptId(c), input.version, {
-      unlock: [{ start: input.start, end: input.end }], changeSummary: 'Unlocked text',
+      unlock: [{ start: input.start, end: input.end }],
+      changeSummary: 'Unlocked text',
     });
     return c.json({ version: saved }, 201);
   });
@@ -107,14 +120,18 @@ export function editorRoutes(db: Db, ai: AiProvider) {
     const version = select(db, promptId(c), input);
     editable(version);
     const picked = version.body.slice(input.start, input.end);
-    if (/\[\[\/?optional/.test(picked) || touchesSpan(optionalRanges(version.body), input.start, input.end)) throw new AppError(409, 'Optional sections cannot be nested');
+    if (/\[\[\/?optional/.test(picked) || touchesSpan(optionalRanges(version.body), input.start, input.end))
+      throw new AppError(409, 'Optional sections cannot be nested');
     let n = 1;
     while (version.variables.some((v) => v.name === `optional_${n}`)) n += 1;
     const name = input.name ?? `optional_${n}`;
     const next = splice(version.body, version.protectedSpans, input.start, input.end, `[[optional:${name}]]${picked}[[/optional]]`);
     if (![...next.body.matchAll(OPTIONAL_BLOCK)].length) throw new AppError(422, 'Could not mark the selection as optional');
     const saved = saveVersion(db, c.get('userId'), promptId(c), input.version, {
-      body: next.body, protectedSpans: next.spans, variables: addVariable(version.variables, { name, default: 'true' }), changeSummary: `Made text optional (${name})`,
+      body: next.body,
+      protectedSpans: next.spans,
+      variables: addVariable(version.variables, { name, default: 'true' }),
+      changeSummary: `Made text optional (${name})`,
     });
     return c.json({ version: saved }, 201);
   });
@@ -128,7 +145,9 @@ export function editorRoutes(db: Db, ai: AiProvider) {
     if (existing && existing.default !== picked) throw new AppError(409, `Variable ${input.name} already exists`);
     const next = splice(version.body, version.protectedSpans, input.start, input.end, `{{${input.name}}}`);
     const saved = saveVersion(db, c.get('userId'), promptId(c), input.version, {
-      body: next.body, protectedSpans: next.spans, variables: addVariable(version.variables, { name: input.name, default: picked }),
+      body: next.body,
+      protectedSpans: next.spans,
+      variables: addVariable(version.variables, { name: input.name, default: picked }),
       changeSummary: `Converted text to variable ${input.name}`,
     });
     return c.json({ version: saved }, 201);
@@ -143,12 +162,16 @@ export function editorRoutes(db: Db, ai: AiProvider) {
     const result = db.transaction(() => {
       const used = [...new Set([...picked.matchAll(/\{\{\s*([A-Za-z_]\w{0,63})\s*\}\}/g)].map((m) => m[1]!))];
       const snippetId = createSnippet(db, c.get('userId'), {
-        kind: input.kind, title: input.title, body: picked,
+        kind: input.kind,
+        title: input.title,
+        body: picked,
         parameters: used.map((name) => ({ name, default: version.variables.find((v) => v.name === name)?.default })),
       });
       const next = splice(version.body, version.protectedSpans, input.start, input.end, `{{snippet:${snippetId}}}`);
       const saved = saveVersion(db, c.get('userId'), promptId(c), input.version, {
-        body: next.body, protectedSpans: next.spans, changeSummary: `Extracted snippet ${input.title}`,
+        body: next.body,
+        protectedSpans: next.spans,
+        changeSummary: `Extracted snippet ${input.title}`,
       });
       return { snippetId, version: saved };
     })();

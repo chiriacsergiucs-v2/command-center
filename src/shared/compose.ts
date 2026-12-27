@@ -8,8 +8,15 @@ export interface ComposeLibrary {
   template(id: string): { body: string; components?: Component[]; variables?: Variable[] } | undefined;
 }
 
-export interface ComposeIssue { componentId: string | null; message: string }
-export interface MissingParameter { componentId: string | null; snippetId: string; parameter: string }
+export interface ComposeIssue {
+  componentId: string | null;
+  message: string;
+}
+export interface MissingParameter {
+  componentId: string | null;
+  snippetId: string;
+  parameter: string;
+}
 
 export interface ComposeResult {
   text: string;
@@ -164,7 +171,9 @@ export function compose(components: Component[], variables: Record<string, strin
       } else local[parameter.name] = value;
     }
     // One pass only: snippet references inside a snippet are not expanded, so they cannot recurse.
-    return applyOptional(found.body, local).replace(TOKEN, (token, ref: string | undefined, name: string | undefined) => (ref === undefined ? (own(local, name!) ?? token) : token));
+    return applyOptional(found.body, local).replace(TOKEN, (token, ref: string | undefined, name: string | undefined) =>
+      ref === undefined ? (own(local, name!) ?? token) : token,
+    );
   };
 
   const walk = (list: Component[], scope: Record<string, string>, stack: string[]): string => {

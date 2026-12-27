@@ -17,7 +17,12 @@ export interface MessageBody {
   tools?: unknown;
 }
 
-export interface Seen { method: string; path: string; headers: IncomingHttpHeaders; body: MessageBody }
+export interface Seen {
+  method: string;
+  path: string;
+  headers: IncomingHttpHeaders;
+  body: MessageBody;
+}
 
 export interface Reply {
   /** HTTP error status instead of a stream. */

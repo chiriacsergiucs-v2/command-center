@@ -2,13 +2,13 @@ import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { MAX_MESSAGE_BYTES, SESSION_EXPORT_SCHEMA } from '../../shared/session-export.js';
 import type { AiProvider } from '../ai.js';
-import { callModel, CallFailed, knownModel, preflight, type Effort, type Thinking } from '../anthropic/client.js';
+import { CallFailed, callModel, type Effort, knownModel, preflight, type Thinking } from '../anthropic/client.js';
 import { defaultModel, type Usage } from '../anthropic/store.js';
 import { audit } from '../audit.js';
-import { newId, now, type Db } from '../db.js';
+import { type Db, newId, now } from '../db.js';
 import { AppError, notFound } from '../errors.js';
 import { ingestSession } from '../ingestion/index.js';
-import { PermanentError, type Job, type JobHandler } from '../jobs.js';
+import { type Job, type JobHandler, PermanentError } from '../jobs.js';
 import { assembleVersion, preprocess } from '../prompts/index.js';
 import * as s from '../prompts/schemas.js';
 
@@ -33,14 +33,38 @@ export const executionInput = z
 
 export type ExecutionInput = z.input<typeof executionInput>;
 
-interface Params { system?: string; maxTokens: number; effort: Effort; thinking: Thinking; temperature?: number; automated?: boolean }
+interface Params {
+  system?: string;
+  maxTokens: number;
+  effort: Effort;
+  thinking: Thinking;
+  temperature?: number;
+  automated?: boolean;
+}
 
 export interface ExecutionRow {
-  id: string; prompt_id: string | null; prompt_version: number | null; parent_execution_id: string | null; pipeline_id: string | null;
-  model: string; params_json: string; original_input: string; processed_input: string; transform_log_json: string;
-  status: 'running' | 'succeeded' | 'failed' | 'cancelled' | 'refused'; stop_reason: string | null; refusal_category: string | null; output_text: string | null;
-  input_tokens: number; output_tokens: number; cache_read_tokens: number; cache_write_tokens: number; cost_usd_micros: number;
-  session_id: string | null; started_at: string; finished_at: string | null;
+  id: string;
+  prompt_id: string | null;
+  prompt_version: number | null;
+  parent_execution_id: string | null;
+  pipeline_id: string | null;
+  model: string;
+  params_json: string;
+  original_input: string;
+  processed_input: string;
+  transform_log_json: string;
+  status: 'running' | 'succeeded' | 'failed' | 'cancelled' | 'refused';
+  stop_reason: string | null;
+  refusal_category: string | null;
+  output_text: string | null;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
+  cost_usd_micros: number;
+  session_id: string | null;
+  started_at: string;
+  finished_at: string | null;
 }
 
 export function executionRow(db: Db, id: string): ExecutionRow {
@@ -50,29 +74,51 @@ export function executionRow(db: Db, id: string): ExecutionRow {
 }
 
 export const toExecution = (r: ExecutionRow) => ({
-  id: r.id, promptId: r.prompt_id, promptVersion: r.prompt_version, parentExecutionId: r.parent_execution_id, pipelineId: r.pipeline_id,
-  model: r.model, params: JSON.parse(r.params_json) as Params, originalInput: r.original_input, processedInput: r.processed_input,
-  status: r.status, stopReason: r.stop_reason, refusalCategory: r.refusal_category, output: r.output_text,
-  inputTokens: r.input_tokens, outputTokens: r.output_tokens, cacheReadTokens: r.cache_read_tokens, cacheWriteTokens: r.cache_write_tokens,
-  costUsdMicros: r.cost_usd_micros, sessionId: r.session_id, startedAt: r.started_at, finishedAt: r.finished_at,
+  id: r.id,
+  promptId: r.prompt_id,
+  promptVersion: r.prompt_version,
+  parentExecutionId: r.parent_execution_id,
+  pipelineId: r.pipeline_id,
+  model: r.model,
+  params: JSON.parse(r.params_json) as Params,
+  originalInput: r.original_input,
+  processedInput: r.processed_input,
+  status: r.status,
+  stopReason: r.stop_reason,
+  refusalCategory: r.refusal_category,
+  output: r.output_text,
+  inputTokens: r.input_tokens,
+  outputTokens: r.output_tokens,
+  cacheReadTokens: r.cache_read_tokens,
+  cacheWriteTokens: r.cache_write_tokens,
+  costUsdMicros: r.cost_usd_micros,
+  sessionId: r.session_id,
+  startedAt: r.started_at,
+  finishedAt: r.finished_at,
 });
 
 export const executionMessages = (db: Db, id: string) =>
-  db.prepare('SELECT idx, role, content FROM execution_messages WHERE execution_id = ? ORDER BY idx').all(id) as
-    { idx: number; role: 'user' | 'assistant'; content: string }[];
+  db.prepare('SELECT idx, role, content FROM execution_messages WHERE execution_id = ? ORDER BY idx').all(id) as {
+    idx: number;
+    role: 'user' | 'assistant';
+    content: string;
+  }[];
 
 const addMessage = (db: Db, id: string, role: 'user' | 'assistant', content: string) =>
-  db.prepare(
-    'INSERT INTO execution_messages (id, execution_id, idx, role, content) SELECT ?, ?, COALESCE(MAX(idx), -1) + 1, ?, ? FROM execution_messages WHERE execution_id = ?',
-  ).run(newId(), id, role, content, id);
+  db
+    .prepare(
+      'INSERT INTO execution_messages (id, execution_id, idx, role, content) SELECT ?, ?, COALESCE(MAX(idx), -1) + 1, ?, ? FROM execution_messages WHERE execution_id = ?',
+    )
+    .run(newId(), id, role, content, id);
 
 /** The history as sent: a turn that produced no text is left out. */
-const history = (db: Db, id: string) => executionMessages(db, id).filter((m) => m.content.trim()).map(({ role, content }) => ({ role, content }));
+const history = (db: Db, id: string) =>
+  executionMessages(db, id)
+    .filter((m) => m.content.trim())
+    .map(({ role, content }) => ({ role, content }));
 
 /** Validates, assembles, preprocesses and checks the budget, then stores a running execution. No model output yet. */
-export async function createExecution(
-  db: Db, ai: AiProvider, raw: ExecutionInput, automated = false, sourceSessionId: string | null = null,
-): Promise<string> {
+export async function createExecution(db: Db, ai: AiProvider, raw: ExecutionInput, automated = false, sourceSessionId: string | null = null): Promise<string> {
   const input = executionInput.parse(raw);
   const model = input.model ?? defaultModel(db);
   const settings = { model, system: input.system || undefined, maxTokens: input.maxTokens };
@@ -101,7 +147,10 @@ export async function createExecution(
   if (automated) protectedTexts = [...protectedTexts, ...Object.values(input.variables).filter((v) => original.includes(v))];
   const retrievals: { sessionId: string; entry: string }[] = [];
   const processed = await preprocess(db, ai, {
-    text: original, variables: input.variables, pipelineId: input.pipelineId, protectedTexts,
+    text: original,
+    variables: input.variables,
+    pipelineId: input.pipelineId,
+    protectedTexts,
     onRetrieved: (sessionId, entry) => retrievals.push({ sessionId, entry }),
   });
   const failed = processed.log.filter((step) => step.status === 'failed');
@@ -111,7 +160,11 @@ export async function createExecution(
 
   const id = newId();
   const params: Params = {
-    system: settings.system, maxTokens: input.maxTokens, effort: input.effort, thinking: input.thinking, temperature: input.temperature,
+    system: settings.system,
+    maxTokens: input.maxTokens,
+    effort: input.effort,
+    thinking: input.thinking,
+    temperature: input.temperature,
     ...(automated ? { automated } : {}),
   };
   db.transaction(() => {
@@ -122,8 +175,20 @@ export async function createExecution(
     db.prepare(
       `INSERT INTO executions (id, prompt_id, prompt_version, parent_execution_id, pipeline_id, model, params_json, original_input, processed_input, transform_log_json, source_session_id, status, started_at)
        VALUES (?,?,?,?,?,?,?,?,?,?,?,'running',?)`,
-    ).run(id, input.promptId ?? null, version, input.parentExecutionId ?? null, processed.pipelineId, model, JSON.stringify(params), original, processed.processed,
-      JSON.stringify(processed.log), sourceSessionId, now());
+    ).run(
+      id,
+      input.promptId ?? null,
+      version,
+      input.parentExecutionId ?? null,
+      processed.pipelineId,
+      model,
+      JSON.stringify(params),
+      original,
+      processed.processed,
+      JSON.stringify(processed.log),
+      sourceSessionId,
+      now(),
+    );
     const retrieval = db.prepare('INSERT INTO execution_retrievals (execution_id, session_id, entry) VALUES (?,?,?)');
     for (const r of retrievals) retrieval.run(id, r.sessionId, r.entry);
     addMessage(db, id, 'user', processed.processed);
@@ -138,7 +203,9 @@ export function continueExecution(db: Db, id: string, content: string): void {
     if (row.status === 'running') throw new AppError(409, 'This execution is still running');
     const params = JSON.parse(row.params_json) as Params;
     preflight(db, { model: row.model, system: params.system, maxTokens: params.maxTokens, messages: [...history(db, id), { role: 'user', content }] });
-    db.prepare("UPDATE executions SET status = 'running', stop_reason = NULL, refusal_category = NULL, output_text = NULL, finished_at = NULL WHERE id = ?").run(id);
+    db.prepare(
+      "UPDATE executions SET status = 'running', stop_reason = NULL, refusal_category = NULL, output_text = NULL, finished_at = NULL WHERE id = ?",
+    ).run(id);
     addMessage(db, id, 'user', content);
   })();
 }
@@ -156,7 +223,11 @@ export function recoverExecutions(db: Db): void {
   db.prepare("UPDATE executions SET status = 'failed', stop_reason = 'error: interrupted by a restart', finished_at = ? WHERE status = 'running'").run(now());
 }
 
-export interface TurnEvents { onText?: (delta: string) => void; onThinking?: (delta: string) => void; cause?: Job }
+export interface TurnEvents {
+  onText?: (delta: string) => void;
+  onThinking?: (delta: string) => void;
+  cause?: Job;
+}
 
 /** Streams the pending turn of a running execution. Never throws: the outcome is stored on the row. */
 export async function runTurn(db: Db, id: string, events: TurnEvents = {}): Promise<{ error: string | null }> {
@@ -174,8 +245,16 @@ export async function runTurn(db: Db, id: string, events: TurnEvents = {}): Prom
   let error: string | null = null;
   try {
     const result = await callModel(db, {
-      purpose: 'execution', executionId: id, model: row.model, system: params.system, messages: history(db, id),
-      maxTokens: params.maxTokens, effort: params.effort, thinking: params.thinking, temperature: params.temperature, signal: controller.signal,
+      purpose: 'execution',
+      executionId: id,
+      model: row.model,
+      system: params.system,
+      messages: history(db, id),
+      maxTokens: params.maxTokens,
+      effort: params.effort,
+      thinking: params.thinking,
+      temperature: params.temperature,
+      signal: controller.signal,
       onThinking: events.onThinking,
       onText(delta) {
         output += delta;
@@ -233,7 +312,12 @@ export async function runTurn(db: Db, id: string, events: TurnEvents = {}): Prom
 
 const clip = (text: string): string => {
   const bytes = Buffer.from(text);
-  return bytes.length <= MAX_MESSAGE_BYTES ? text : bytes.subarray(0, MAX_MESSAGE_BYTES - 4).toString('utf8').replace(/\uFFFD+$/, '');
+  return bytes.length <= MAX_MESSAGE_BYTES
+    ? text
+    : bytes
+        .subarray(0, MAX_MESSAGE_BYTES - 4)
+        .toString('utf8')
+        .replace(/\uFFFD+$/, '');
 };
 
 /** Every execution is a session, through the same path as any other source (R-9.7). */
@@ -241,22 +325,28 @@ function ingestExecution(db: Db, id: string, cause?: Job): void {
   const row = executionRow(db, id);
   const messages = executionMessages(db, id);
   const prompt = row.prompt_id ? (db.prepare('SELECT title FROM prompts WHERE id = ?').get(row.prompt_id) as { title: string } | undefined) : undefined;
-  const result = ingestSession(db, {
-    schema: SESSION_EXPORT_SCHEMA,
-    source: { id: 'command-center', label: 'Command Center executions' },
-    session: {
-      external_id: id,
-      revision: messages.filter((m) => m.role === 'user').length,
-      status: 'active',
-      title: (prompt?.title ?? row.original_input.trim().split('\n')[0]!).slice(0, 200),
-      started_at: row.started_at,
-      ended_at: row.finished_at,
-      tags: ['execution'],
-      metadata: { model: row.model },
+  const result = ingestSession(
+    db,
+    {
+      schema: SESSION_EXPORT_SCHEMA,
+      source: { id: 'command-center', label: 'Command Center executions' },
+      session: {
+        external_id: id,
+        revision: messages.filter((m) => m.role === 'user').length,
+        status: 'active',
+        title: (prompt?.title ?? row.original_input.trim().split('\n')[0]!).slice(0, 200),
+        started_at: row.started_at,
+        ended_at: row.finished_at,
+        tags: ['execution'],
+        metadata: { model: row.model },
+      },
+      messages: messages
+        .slice(0, 2000)
+        .map((m, index) => ({ index, role: m.role, content: clip(m.content), model: m.role === 'assistant' ? row.model : null })),
+      mode: 'full',
     },
-    messages: messages.slice(0, 2000).map((m, index) => ({ index, role: m.role, content: clip(m.content), model: m.role === 'assistant' ? row.model : null })),
-    mode: 'full',
-  }, { actor: 'system', cause });
+    { actor: 'system', cause },
+  );
   // Set before the worker can run, so rules see this as an execution session.
   if (result.body.session_id) db.prepare('UPDATE executions SET session_id = ? WHERE id = ?').run(result.body.session_id, id);
 }
@@ -279,16 +369,22 @@ export function executePromptHandler(db: Db, ai: AiProvider): JobHandler {
     const messages = db.prepare('SELECT role, content FROM messages WHERE session_id = ? ORDER BY idx').all(sessionId) as { role: string; content: string }[];
     let id: string;
     try {
-      id = await createExecution(db, ai, {
-        promptId,
-        system: DATA_RULE,
-        variables: {
-          session_ref: sessionId,
-          session_title: asData(session.title ?? ''),
-          conversation: asData(messages.map((m) => `${m.role}: ${m.content}`).join('\n\n')),
-          last_response: asData(messages.findLast((m) => m.role === 'assistant')?.content ?? ''),
+      id = await createExecution(
+        db,
+        ai,
+        {
+          promptId,
+          system: DATA_RULE,
+          variables: {
+            session_ref: sessionId,
+            session_title: asData(session.title ?? ''),
+            conversation: asData(messages.map((m) => `${m.role}: ${m.content}`).join('\n\n')),
+            last_response: asData(messages.findLast((m) => m.role === 'assistant')?.content ?? ''),
+          },
         },
-      }, true, sessionId);
+        true,
+        sessionId,
+      );
       audit(db, 'system', 'execution.run', 'execution', id);
     } catch (e) {
       throw new PermanentError(e instanceof Error ? e.message : String(e));

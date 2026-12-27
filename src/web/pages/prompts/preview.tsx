@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { compose, type ComposeLibrary } from '../../../shared/compose.js';
+import { type ComposeLibrary, compose } from '../../../shared/compose.js';
 import type { Component, Variable } from '../../../shared/prompts.js';
 import { api } from '../../api';
 import { useLoad } from './common';
@@ -30,14 +30,17 @@ export function useLibrary(components: Component[]) {
     }
   }, [components, templates, groups.data]);
 
-  const library = useMemo<ComposeLibrary>(() => ({
-    snippet: (id) => snippets.data?.snippets.find((s) => s.id === id),
-    group: (id) => groups.data?.groups.find((g) => g.id === id)?.components,
-    template: (id) => {
-      const v = templates[id]?.version;
-      return v && { body: v.body, components: v.components, variables: v.variables };
-    },
-  }), [snippets.data, groups.data, templates]);
+  const library = useMemo<ComposeLibrary>(
+    () => ({
+      snippet: (id) => snippets.data?.snippets.find((s) => s.id === id),
+      group: (id) => groups.data?.groups.find((g) => g.id === id)?.components,
+      template: (id) => {
+        const v = templates[id]?.version;
+        return v && { body: v.body, components: v.components, variables: v.variables };
+      },
+    }),
+    [snippets.data, groups.data, templates],
+  );
 
   return {
     library,
@@ -57,7 +60,8 @@ export function Preview({ components, declared, library }: { components: Compone
       <h2>Live preview</h2>
       {declared.map((v) => (
         <label key={v.name}>
-          {v.name}{v.description ? ` – ${v.description}` : ''}
+          {v.name}
+          {v.description ? ` – ${v.description}` : ''}
           <input
             value={values[v.name] ?? ''}
             placeholder={v.default ?? 'No default'}
@@ -70,8 +74,18 @@ export function Preview({ components, declared, library }: { components: Compone
           />
         </label>
       ))}
-      {result.errors.map((e, i) => <p key={`e${i}`} className="error">{e.message}</p>)}
-      {result.warnings.map((e, i) => <p key={`w${i}`} className="ps-muted">Warning: {e.message}</p>)}
+      {result.errors.map((e, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: read-only list replaced as a whole, never reordered; items can repeat so content is no key
+        <p key={`e${i}`} className="error">
+          {e.message}
+        </p>
+      ))}
+      {result.warnings.map((e, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: read-only list replaced as a whole, never reordered; items can repeat so content is no key
+        <p key={`w${i}`} className="ps-muted">
+          Warning: {e.message}
+        </p>
+      ))}
       <pre className="ps-text card">{result.text || 'Nothing to show yet.'}</pre>
     </section>
   );

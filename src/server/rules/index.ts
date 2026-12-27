@@ -5,7 +5,7 @@ import type { AiProvider } from '../ai.js';
 import type { Module } from '../app.js';
 import { audit } from '../audit.js';
 import type { AuthEnv } from '../auth.js';
-import { now, type Db } from '../db.js';
+import { type Db, now } from '../db.js';
 import { createHandlers, previewRule, reprocess } from './engine.js';
 import { createRule, getRule, updateRule } from './store.js';
 
@@ -16,7 +16,9 @@ export function ruleModules(db: Db, ai: AiProvider): Module[] {
 
   app.get('/', (c) => {
     const ids = db.prepare('SELECT id FROM rules ORDER BY name, id').all() as { id: string }[];
-    const last = db.prepare('SELECT status, error, finished_at AS finishedAt FROM rule_runs WHERE rule_id = ? ORDER BY COALESCE(finished_at, started_at) DESC, id DESC LIMIT 1');
+    const last = db.prepare(
+      'SELECT status, error, finished_at AS finishedAt FROM rule_runs WHERE rule_id = ? ORDER BY COALESCE(finished_at, started_at) DESC, id DESC LIMIT 1',
+    );
     return c.json({ rules: ids.map(({ id }) => ({ ...getRule(db, id), lastRun: last.get(id) ?? null })), aiAvailable: ai.available() });
   });
   app.post('/', async (c) => {
@@ -49,15 +51,18 @@ export function ruleModules(db: Db, ai: AiProvider): Module[] {
     return c.json({ ok: true });
   });
   app.get('/:id/versions', (c) => {
-    const rows = db.prepare('SELECT version, definition_json, created_at AS createdAt FROM rule_versions WHERE rule_id = ? ORDER BY version DESC')
+    const rows = db
+      .prepare('SELECT version, definition_json, created_at AS createdAt FROM rule_versions WHERE rule_id = ? ORDER BY version DESC')
       .all(getRule(db, c.req.param('id')).id) as { version: number; definition_json: string; createdAt: string }[];
     return c.json({ versions: rows.map(({ definition_json, ...v }) => ({ ...v, definition: JSON.parse(definition_json) as unknown })) });
   });
   app.get('/:id/runs', (c) => {
-    const rows = db.prepare(
-      `SELECT id, rule_version AS ruleVersion, session_id AS sessionId, session_revision AS sessionRevision, run_no AS runNo, depth, status,
+    const rows = db
+      .prepare(
+        `SELECT id, rule_version AS ruleVersion, session_id AS sessionId, session_revision AS sessionRevision, run_no AS runNo, depth, status,
          result_json, error, started_at AS startedAt, finished_at AS finishedAt FROM rule_runs WHERE rule_id = ? ORDER BY id DESC LIMIT 200`,
-    ).all(getRule(db, c.req.param('id')).id) as { result_json: string | null }[];
+      )
+      .all(getRule(db, c.req.param('id')).id) as { result_json: string | null }[];
     return c.json({ runs: rows.map(({ result_json, ...r }) => ({ ...r, result: result_json ? (JSON.parse(result_json) as unknown) : null })) });
   });
   app.post('/:id/preview', async (c) => {

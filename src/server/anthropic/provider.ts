@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { AiOutputError, AiRefused, type AiProvider, type AiRequest } from '../ai.js';
+import { AiOutputError, type AiProvider, AiRefused, type AiRequest } from '../ai.js';
 import type { Db } from '../db.js';
 import { callModel } from './client.js';
 import { defaultModel, readApiKey } from './store.js';

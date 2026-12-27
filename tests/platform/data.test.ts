@@ -31,7 +31,9 @@ describe('export (R-12.9)', () => {
     saveApiKey(db, 'sk-ant-api03-very-secret-value-1234');
     setSetting(db, 'monthly_spend_limit_usd', '7');
     const secrets = db
-      .prepare('SELECT password_hash AS v FROM users UNION SELECT token_hash FROM api_tokens UNION SELECT token_hash FROM sessions_auth UNION SELECT csrf_token FROM sessions_auth')
+      .prepare(
+        'SELECT password_hash AS v FROM users UNION SELECT token_hash FROM api_tokens UNION SELECT token_hash FROM sessions_auth UNION SELECT csrf_token FROM sessions_auth',
+      )
       .all() as { v: string }[];
     const encrypted = (db.prepare("SELECT value_encrypted AS v FROM settings WHERE key = 'anthropic_api_key'").get() as { v: Buffer }).v;
     const result = await call('/api/data/export');
@@ -50,7 +52,9 @@ describe('delete all (R-12.9)', () => {
     const { db, app, call } = await testApp();
     await call('/api/tokens', 'POST', { label: 'ci', source: { slug: 'laptop' } });
     await call('/api/import', 'POST', {
-      schema: 'session-export/v1', source: { id: 'laptop' }, mode: 'full',
+      schema: 'session-export/v1',
+      source: { id: 'laptop' },
+      mode: 'full',
       session: { external_id: 'e', revision: 1, status: 'active', started_at: '2026-01-01T00:00:00Z' },
       messages: [{ index: 0, role: 'user', content: 'private text' }],
     });
@@ -64,7 +68,8 @@ describe('delete all (R-12.9)', () => {
     expect(db.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'account.delete'").get()).toEqual({ n: 1 });
     expect((await call('/api/sessions')).status).toBe(401);
     const again = await app.request('/api/auth/setup', {
-      method: 'POST', headers: { 'content-type': 'application/json' },
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ email: 'new@example.com', password: 'correct-horse-battery' }),
     });
     expect(again.status).toBe(201);

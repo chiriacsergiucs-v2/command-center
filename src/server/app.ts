@@ -5,7 +5,7 @@ import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { secureHeaders } from 'hono/secure-headers';
 import { ZodError } from 'zod';
-import { authRoutes, requireAuth, type AuthEnv } from './auth.js';
+import { type AuthEnv, authRoutes, requireAuth } from './auth.js';
 import { config } from './config.js';
 import type { Db } from './db.js';
 import { AppError } from './errors.js';
@@ -26,7 +26,15 @@ export function createApp(db: Db, modules: Module[] = [], onFirstUser: (userId: 
       referrerPolicy: 'same-origin',
     }),
   );
-  app.use('/api/*', bodyLimit({ maxSize: 10 * 1024 * 1024, onError: () => { throw new AppError(413, 'Request body too large'); } }));
+  app.use(
+    '/api/*',
+    bodyLimit({
+      maxSize: 10 * 1024 * 1024,
+      onError: () => {
+        throw new AppError(413, 'Request body too large');
+      },
+    }),
+  );
 
   app.onError((error, c) => {
     if (error instanceof AppError) return c.json({ error: error.message, details: error.details }, error.status);

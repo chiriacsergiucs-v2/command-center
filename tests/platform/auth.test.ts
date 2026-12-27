@@ -78,7 +78,11 @@ describe('sessions and CSRF', () => {
   test('state-changing routes need the CSRF token of this session', async () => {
     const { app, cookie, db } = await testApp();
     const send = (headers: Record<string, string>, path = '/api/tokens') =>
-      app.request(path, { method: 'POST', headers: { cookie, 'content-type': 'application/json', ...headers }, body: JSON.stringify({ label: 'l', source: { slug: 's' } }) });
+      app.request(path, {
+        method: 'POST',
+        headers: { cookie, 'content-type': 'application/json', ...headers },
+        body: JSON.stringify({ label: 'l', source: { slug: 's' } }),
+      });
     expect((await send({})).status).toBe(403);
     expect((await send({ 'x-csrf-token': 'a'.repeat(48) })).status).toBe(403);
     expect((await send({}, '/api/auth/logout')).status).toBe(403);

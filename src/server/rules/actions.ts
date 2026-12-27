@@ -1,13 +1,21 @@
 import { z } from 'zod';
 import type { Collection } from '../../shared/collections.js';
-import { entityKinds, type Action } from '../../shared/rules.js';
+import { type Action, entityKinds } from '../../shared/rules.js';
 import type { AiProvider, AiRequest } from '../ai.js';
-import { newId, now, type Db } from '../db.js';
-import { enqueue, PermanentError, type Job } from '../jobs.js';
 import {
-  addSource, extractionSchema, findByDedupe, getCollection, normalise, statusId, updateFromFinding, upsertItem, validateData,
+  addSource,
+  extractionSchema,
+  findByDedupe,
+  getCollection,
+  normalise,
+  statusId,
+  updateFromFinding,
+  upsertItem,
+  validateData,
 } from '../collections/service.js';
-import { regexMatches, type Message, type SessionData } from './context.js';
+import { type Db, newId, now } from '../db.js';
+import { enqueue, type Job, PermanentError } from '../jobs.js';
+import { type Message, regexMatches, type SessionData } from './context.js';
 import { askJson, parseWith, Skip, WAITING } from './model.js';
 
 export interface ActionEnv {
@@ -60,7 +68,12 @@ export const request = (env: ActionEnv, instructions: string, data = conversatio
   data,
 });
 
-interface Ref { messageId: string | null; charStart: number | null; charEnd: number | null; excerpt: string | null }
+interface Ref {
+  messageId: string | null;
+  charStart: number | null;
+  charEnd: number | null;
+  excerpt: string | null;
+}
 
 /** Locates a quoted passage so every stored claim can show its source (R-11.8). */
 function locate(messages: Message[], quote: string | undefined): Ref {
@@ -74,15 +87,29 @@ function locate(messages: Message[], quote: string | undefined): Ref {
   return { messageId: null, charStart: null, charEnd: null, excerpt: null };
 }
 
-export const object = (properties: Record<string, unknown>, required = Object.keys(properties)) => ({ type: 'object', additionalProperties: false, properties, required });
+export const object = (properties: Record<string, unknown>, required = Object.keys(properties)) => ({
+  type: 'object',
+  additionalProperties: false,
+  properties,
+  required,
+});
 export const string = { type: 'string' };
 export const array = (items: unknown) => ({ type: 'array', items });
 export const quoted = z.object({ text: z.string().min(1).max(4000), quote: z.string().max(2000).optional() });
 type Quoted = z.infer<typeof quoted>;
 export const quotedSchema = object({ text: string, quote: string }, ['text']);
 
-export type RecordKind = 'summary' | 'category' | 'requirement' | 'open_question' | 'knowledge' | 'evaluation' | 'comparison'
-  | 'structured_output' | 'follow_up' | 'incomplete_requirement';
+export type RecordKind =
+  | 'summary'
+  | 'category'
+  | 'requirement'
+  | 'open_question'
+  | 'knowledge'
+  | 'evaluation'
+  | 'comparison'
+  | 'structured_output'
+  | 'follow_up'
+  | 'incomplete_requirement';
 
 /** A new run of the same rule replaces its open records instead of duplicating them (R-5.11). */
 export function writeRecords(env: ActionEnv, kind: RecordKind, records: Quoted[], data: object = {}, acrossSessions = false): number {
@@ -109,15 +136,24 @@ export function writeRecords(env: ActionEnv, kind: RecordKind, records: Quoted[]
 
 // ---------- items ----------
 
-interface Finding { title: string; data: Data; quotes: Record<string, string> }
+interface Finding {
+  title: string;
+  data: Data;
+  quotes: Record<string, string>;
+}
 
 async function extractItems(env: ActionEnv, collection: Collection): Promise<Finding[]> {
-  const shape = object(
-    { title: string, fields: extractionSchema(collection), quotes: array(object({ field: string, quote: string })) },
-    ['title', 'fields'],
-  );
+  const shape = object({ title: string, fields: extractionSchema(collection), quotes: array(object({ field: string, quote: string })) }, ['title', 'fields']);
   const answer = z.object({
-    items: z.array(z.object({ title: z.string().trim().min(1).max(300), fields: z.record(z.string(), z.unknown()), quotes: z.array(z.object({ field: z.string(), quote: z.string() })).default([]) })).max(50),
+    items: z
+      .array(
+        z.object({
+          title: z.string().trim().min(1).max(300),
+          fields: z.record(z.string(), z.unknown()),
+          quotes: z.array(z.object({ field: z.string(), quote: z.string() })).default([]),
+        }),
+      )
+      .max(50),
   });
   const instructions = [
     `Extract items for the collection "${collection.name}".`,
@@ -147,17 +183,22 @@ function recordSources(env: ApplyEnv, result: { id: string; created: boolean; ch
 
 /** Items already linked to this session; updates never guess at unrelated items. */
 const linkedItems = (env: ActionEnv, collectionId: string): string[] =>
-  (env.db.prepare(
-    'SELECT DISTINCT i.id FROM item_sources so JOIN items i ON i.id = so.item_id WHERE so.session_id = ? AND i.collection_id = ? AND i.merged_into_id IS NULL',
-  ).all(env.session.id, collectionId) as { id: string }[]).map((r) => r.id);
+  (
+    env.db
+      .prepare(
+        'SELECT DISTINCT i.id FROM item_sources so JOIN items i ON i.id = so.item_id WHERE so.session_id = ? AND i.collection_id = ? AND i.merged_into_id IS NULL',
+      )
+      .all(env.session.id, collectionId) as { id: string }[]
+  ).map((r) => r.id);
 
 async function prepareItems(env: ActionEnv, action: Extract<Action, { kind: 'add_item' | 'update_item' }>): Promise<Apply> {
   const collection = getCollection(env.db, action.collection);
   if (action.status) statusId(collection, action.status);
   const fixed = render(action.values, env.session) as Data;
-  const findings: Finding[] = action.mode === 'ai'
-    ? await extractItems(env, collection)
-    : [{ title: action.kind === 'add_item' ? String(render(action.title, env.session)).slice(0, 300) : '', data: {}, quotes: {} }];
+  const findings: Finding[] =
+    action.mode === 'ai'
+      ? await extractItems(env, collection)
+      : [{ title: action.kind === 'add_item' ? String(render(action.title, env.session)).slice(0, 300) : '', data: {}, quotes: {} }];
   return (apply) => {
     const { actor } = apply;
     const results: { id: string; created: boolean }[] = [];
@@ -170,10 +211,13 @@ async function prepareItems(env: ActionEnv, action: Extract<Action, { kind: 'add
         continue;
       }
       const linked = linkedItems(apply, collection.id);
-      const targets = action.mode === 'ai' ? linked.filter((id) => {
-        const row = apply.db.prepare('SELECT title FROM items WHERE id = ?').get(id) as { title: string };
-        return normalise(row.title) === normalise(finding.title);
-      }) : linked;
+      const targets =
+        action.mode === 'ai'
+          ? linked.filter((id) => {
+              const row = apply.db.prepare('SELECT title FROM items WHERE id = ?').get(id) as { title: string };
+              return normalise(row.title) === normalise(finding.title);
+            })
+          : linked;
       const byKey = action.mode === 'ai' && targets.length === 0 ? findByDedupe(apply.db, collection, finding.title, data) : null;
       for (const id of byKey ? [byKey] : targets) {
         const result = updateFromFinding(apply.db, collection, id, data, actor, action.status);
@@ -189,48 +233,79 @@ async function prepareItems(env: ActionEnv, action: Extract<Action, { kind: 'add
 
 async function prepareEntities(env: ActionEnv, action: Extract<Action, { kind: 'extract_entities' }>): Promise<Apply> {
   const entity = z.object({
-    kind: z.enum(entityKinds), name: z.string().trim().min(1).max(200), aliases: z.array(z.string().min(1).max(200)).max(10).default([]),
+    kind: z.enum(entityKinds),
+    name: z.string().trim().min(1).max(200),
+    aliases: z.array(z.string().min(1).max(200)).max(10).default([]),
     quote: z.string().max(2000).optional(),
-    claims: z.array(z.object({ predicate: z.string().min(1).max(100), value: z.string().min(1).max(2000), quote: z.string().max(2000).optional() })).max(30).default([]),
+    claims: z
+      .array(z.object({ predicate: z.string().min(1).max(100), value: z.string().min(1).max(2000), quote: z.string().max(2000).optional() }))
+      .max(30)
+      .default([]),
   });
   type Entity = z.infer<typeof entity>;
   let found: Entity[];
   if (action.mode === 'ai') {
     const claim = object({ predicate: string, value: string, quote: string }, ['predicate', 'value']);
     const shape = object(
-      { kind: { type: 'string', enum: action.entityKinds.length ? action.entityKinds : entityKinds }, name: string, aliases: array(string), quote: string, claims: array(claim) },
+      {
+        kind: { type: 'string', enum: action.entityKinds.length ? action.entityKinds : entityKinds },
+        name: string,
+        aliases: array(string),
+        quote: string,
+        claims: array(claim),
+      },
       ['kind', 'name'],
     );
-    found = await askJson(env.db, env.ai, request(env, 'List the named entities in the conversation and the factual claims made about them, each with the exact supporting quote.'),
-      object({ entities: array(shape) }), (raw) => z.object({ entities: z.array(entity).max(100) }).parse(raw).entities);
+    found = await askJson(
+      env.db,
+      env.ai,
+      request(env, 'List the named entities in the conversation and the factual claims made about them, each with the exact supporting quote.'),
+      object({ entities: array(shape) }),
+      (raw) => z.object({ entities: z.array(entity).max(100) }).parse(raw).entities,
+    );
   } else {
     if (!action.pattern) throw new PermanentError('extract_entities needs a pattern in deterministic mode');
-    const names = new Set(env.session.messages.flatMap((m) => regexMatches(action.pattern!, m.content)).map((n) => n.trim().slice(0, 200)).filter(Boolean));
+    const names = new Set(
+      env.session.messages
+        .flatMap((m) => regexMatches(action.pattern!, m.content))
+        .map((n) => n.trim().slice(0, 200))
+        .filter(Boolean),
+    );
     found = [...names].slice(0, 100).map((name) => ({ kind: action.entityKinds[0] ?? 'other', name, aliases: [], quote: name, claims: [] }));
   }
   return ({ db, session, runId }) => {
     for (const e of found) {
-      const known = db.prepare(
-        `SELECT e.id, e.merged_into_id AS mergedInto FROM entities e LEFT JOIN entity_aliases a ON a.entity_id = e.id
+      const known = db
+        .prepare(
+          `SELECT e.id, e.merged_into_id AS mergedInto FROM entities e LEFT JOIN entity_aliases a ON a.entity_id = e.id
          WHERE e.kind = ? AND (lower(e.canonical_name) = lower(?) OR lower(a.alias) = lower(?)) LIMIT 1`,
-      ).get(e.kind, e.name, e.name) as { id: string; mergedInto: string | null } | undefined;
+        )
+        .get(e.kind, e.name, e.name) as { id: string; mergedInto: string | null } | undefined;
       const id = known?.mergedInto ?? known?.id ?? newId();
       if (!known) db.prepare('INSERT INTO entities (id, kind, canonical_name) VALUES (?,?,?)').run(id, e.kind, e.name);
       for (const alias of e.aliases) db.prepare('INSERT OR IGNORE INTO entity_aliases (entity_id, alias) VALUES (?,?)').run(id, alias);
       for (const c of [{ predicate: 'mentioned', value: e.name, quote: e.quote }, ...e.claims]) {
-        const seen = db.prepare(
-          `SELECT 1 FROM claims c JOIN claim_sources s ON s.claim_id = c.id
+        const seen = db
+          .prepare(
+            `SELECT 1 FROM claims c JOIN claim_sources s ON s.claim_id = c.id
            WHERE c.subject_entity_id = ? AND c.predicate = ? AND c.value_text = ? AND s.session_id = ?`,
-        ).get(id, c.predicate, c.value, session.id);
+          )
+          .get(id, c.predicate, c.value, session.id);
         if (seen) continue;
         const claimId = newId();
         const num = /^-?\d+(\.\d+)?$/.test(c.value) ? Number(c.value) : null;
-        db.prepare('INSERT INTO claims (id, subject_entity_id, predicate, value_text, value_num, observed_at, rule_run_id, created_at) VALUES (?,?,?,?,?,?,?,?)').run(
-          claimId, id, c.predicate, c.value, num, session.startedAt, runId, now(),
-        );
+        db.prepare(
+          'INSERT INTO claims (id, subject_entity_id, predicate, value_text, value_num, observed_at, rule_run_id, created_at) VALUES (?,?,?,?,?,?,?,?)',
+        ).run(claimId, id, c.predicate, c.value, num, session.startedAt, runId, now());
         const ref = locate(session.messages, c.quote);
         db.prepare('INSERT INTO claim_sources (id, claim_id, session_id, message_id, char_start, char_end, excerpt) VALUES (?,?,?,?,?,?,?)').run(
-          newId(), claimId, session.id, ref.messageId, ref.charStart, ref.charEnd, ref.excerpt,
+          newId(),
+          claimId,
+          session.id,
+          ref.messageId,
+          ref.charStart,
+          ref.charEnd,
+          ref.excerpt,
         );
       }
     }
@@ -247,10 +322,18 @@ async function prepareDecisions(env: ActionEnv, mode: 'ai' | 'deterministic'): P
   let decisions: (Quoted & { status: 'open' | 'decided' | 'reversed' })[] = [];
   let requirements: Quoted[] = [];
   if (mode === 'ai') {
-    const answer = z.object({ decisions: z.array(quoted.extend({ status: z.enum(['open', 'decided', 'reversed']) })).max(50), requirements: z.array(quoted).max(100) });
+    const answer = z.object({
+      decisions: z.array(quoted.extend({ status: z.enum(['open', 'decided', 'reversed']) })).max(50),
+      requirements: z.array(quoted).max(100),
+    });
     ({ decisions, requirements } = await askJson(
-      env.db, env.ai, request(env, 'Extract the decisions (open, decided or reversed) and the requirements from the conversation, each with its exact supporting quote.'),
-      object({ decisions: array(object({ text: string, status: { type: 'string', enum: ['open', 'decided', 'reversed'] }, quote: string }, ['text', 'status'])), requirements: array(quotedSchema) }),
+      env.db,
+      env.ai,
+      request(env, 'Extract the decisions (open, decided or reversed) and the requirements from the conversation, each with its exact supporting quote.'),
+      object({
+        decisions: array(object({ text: string, status: { type: 'string', enum: ['open', 'decided', 'reversed'] }, quote: string }, ['text', 'status'])),
+        requirements: array(quotedSchema),
+      }),
       parseWith(answer),
     ));
   } else {
@@ -263,11 +346,13 @@ async function prepareDecisions(env: ActionEnv, mode: 'ai' | 'deterministic'): P
   }
   return (apply) => {
     for (const d of decisions) {
-      const known = apply.db.prepare('SELECT id FROM decisions WHERE session_id = ? AND summary = ?').get(apply.session.id, d.text) as { id: string } | undefined;
+      const known = apply.db.prepare('SELECT id FROM decisions WHERE session_id = ? AND summary = ?').get(apply.session.id, d.text) as
+        | { id: string }
+        | undefined;
       if (known) continue;
-      apply.db.prepare('INSERT INTO decisions (id, summary, status, session_id, message_id, created_at, updated_at) VALUES (?,?,?,?,?,?,?)').run(
-        newId(), d.text, d.status, apply.session.id, locate(apply.session.messages, d.quote).messageId, now(), now(),
-      );
+      apply.db
+        .prepare('INSERT INTO decisions (id, summary, status, session_id, message_id, created_at, updated_at) VALUES (?,?,?,?,?,?,?)')
+        .run(newId(), d.text, d.status, apply.session.id, locate(apply.session.messages, d.quote).messageId, now(), now());
     }
     return { decisions: decisions.length, requirements: writeRecords(apply, 'requirement', requirements) };
   };
@@ -276,13 +361,22 @@ async function prepareDecisions(env: ActionEnv, mode: 'ai' | 'deterministic'): P
 async function prepareQuestions(env: ActionEnv, mode: 'ai' | 'deterministic'): Promise<Apply> {
   let questions: Quoted[];
   if (mode === 'ai') {
-    questions = await askJson(env.db, env.ai, request(env, 'List the questions raised in the conversation that were never answered, each with its exact quote.'),
-      object({ questions: array(quotedSchema) }), (raw) => z.object({ questions: z.array(quoted).max(50) }).parse(raw).questions);
+    questions = await askJson(
+      env.db,
+      env.ai,
+      request(env, 'List the questions raised in the conversation that were never answered, each with its exact quote.'),
+      object({ questions: array(quotedSchema) }),
+      (raw) => z.object({ questions: z.array(quoted).max(50) }).parse(raw).questions,
+    );
   } else {
     // Without a model, only questions after the last assistant reply are certainly unanswered.
     const talk = env.session.messages.filter((m) => m.role === 'user' || m.role === 'assistant');
     const tail = talk.slice(talk.findLastIndex((m) => m.role === 'assistant') + 1);
-    questions = lines(tail).map(({ line }) => line.trim()).filter((l) => l.endsWith('?')).slice(0, 50).map((l) => ({ text: l.slice(0, 2000), quote: l.slice(0, 2000) }));
+    questions = lines(tail)
+      .map(({ line }) => line.trim())
+      .filter((l) => l.endsWith('?'))
+      .slice(0, 50)
+      .map((l) => ({ text: l.slice(0, 2000), quote: l.slice(0, 2000) }));
   }
   return (apply) => ({ openQuestions: writeRecords(apply, 'open_question', questions) });
 }
@@ -290,8 +384,13 @@ async function prepareQuestions(env: ActionEnv, mode: 'ai' | 'deterministic'): P
 async function prepareSummary(env: ActionEnv, action: Extract<Action, { kind: 'summarize' }>): Promise<Apply> {
   let summary: string;
   if (action.mode === 'ai') {
-    summary = await askJson(env.db, env.ai, request(env, action.instructions ?? 'Summarise the conversation concisely.', undefined, 'summary'),
-      object({ summary: string }), (raw) => z.object({ summary: z.string().min(1).max(20_000) }).parse(raw).summary);
+    summary = await askJson(
+      env.db,
+      env.ai,
+      request(env, action.instructions ?? 'Summarise the conversation concisely.', undefined, 'summary'),
+      object({ summary: string }),
+      (raw) => z.object({ summary: z.string().min(1).max(20_000) }).parse(raw).summary,
+    );
   } else {
     const first = env.session.context.prompts[0]?.slice(0, 500) ?? '';
     const last = env.session.context.responses.at(-1)?.slice(0, 500) ?? '';
@@ -303,34 +402,62 @@ async function prepareSummary(env: ActionEnv, action: Extract<Action, { kind: 's
 async function prepareCategories(env: ActionEnv, action: Extract<Action, { kind: 'categorize' }>): Promise<Apply> {
   let chosen: string[];
   if (action.mode === 'ai') {
-    chosen = await askJson(env.db, env.ai, request(env, `Choose the categories that apply to the conversation from this list: ${JSON.stringify(action.categories)}. Choose none if none apply.`, undefined, 'classification'),
+    chosen = await askJson(
+      env.db,
+      env.ai,
+      request(
+        env,
+        `Choose the categories that apply to the conversation from this list: ${JSON.stringify(action.categories)}. Choose none if none apply.`,
+        undefined,
+        'classification',
+      ),
       object({ categories: array({ type: 'string', enum: action.categories }) }),
-      (raw) => z.object({ categories: z.array(z.enum(action.categories)) }).parse(raw).categories);
+      (raw) => z.object({ categories: z.array(z.enum(action.categories)) }).parse(raw).categories,
+    );
   } else {
     // A single category is assigned outright; several are matched by name in the conversation.
     const text = env.session.context.conversation.toLocaleLowerCase();
     chosen = action.categories.length === 1 ? action.categories : action.categories.filter((c) => text.includes(c.toLocaleLowerCase()));
   }
-  return (apply) => ({ categories: chosen, records: writeRecords(apply, 'category', [...new Set(chosen)].map((text) => ({ text }))) });
+  return (apply) => ({
+    categories: chosen,
+    records: writeRecords(
+      apply,
+      'category',
+      [...new Set(chosen)].map((text) => ({ text })),
+    ),
+  });
 }
 
 /** Cross-session roll-up over the sessions this rule has matched, including this one. */
 async function prepareAggregate(env: ActionEnv, action: Extract<Action, { kind: 'aggregate' }>): Promise<Apply> {
-  const matched = env.db.prepare(
-    `SELECT DISTINCT s.id, s.title, s.started_at AS startedAt FROM sessions s
+  const matched = env.db
+    .prepare(
+      `SELECT DISTINCT s.id, s.title, s.started_at AS startedAt FROM sessions s
      WHERE s.deleted_at IS NULL AND (s.id = @sessionId OR s.id IN (
        SELECT session_id FROM rule_runs WHERE rule_id = @ruleId AND status = 'succeeded' AND json_extract(result_json, '$.matched') = 1))
      ORDER BY s.started_at DESC LIMIT @limit`,
-  ).all({ sessionId: env.session.id, ruleId: env.ruleId, limit: action.limit }) as { id: string; title: string | null; startedAt: string }[];
+    )
+    .all({ sessionId: env.session.id, ruleId: env.ruleId, limit: action.limit }) as { id: string; title: string | null; startedAt: string }[];
   let body: string;
   if (action.mode === 'ai') {
-    const data = JSON.stringify(matched.map((s) => ({
-      sessionId: s.id, title: s.title, startedAt: s.startedAt,
-      messages: (env.db.prepare('SELECT role, content FROM messages WHERE session_id = ? ORDER BY idx').all(s.id) as { role: string; content: string }[])
-        .map((m) => ({ role: m.role, content: m.content.slice(0, 2000) })).slice(0, 40),
-    })));
-    body = await askJson(env.db, env.ai, request(env, action.instructions ?? 'Aggregate the findings across these conversations, naming the session ids you rely on.', data, 'summary'),
-      object({ aggregate: string }), (raw) => z.object({ aggregate: z.string().min(1).max(20_000) }).parse(raw).aggregate);
+    const data = JSON.stringify(
+      matched.map((s) => ({
+        sessionId: s.id,
+        title: s.title,
+        startedAt: s.startedAt,
+        messages: (env.db.prepare('SELECT role, content FROM messages WHERE session_id = ? ORDER BY idx').all(s.id) as { role: string; content: string }[])
+          .map((m) => ({ role: m.role, content: m.content.slice(0, 2000) }))
+          .slice(0, 40),
+      })),
+    );
+    body = await askJson(
+      env.db,
+      env.ai,
+      request(env, action.instructions ?? 'Aggregate the findings across these conversations, naming the session ids you rely on.', data, 'summary'),
+      object({ aggregate: string }),
+      (raw) => z.object({ aggregate: z.string().min(1).max(20_000) }).parse(raw).aggregate,
+    );
   } else {
     body = [`${matched.length} matching session(s):`, ...matched.map((s) => `- ${s.startedAt.slice(0, 10)} ${s.title ?? s.id}`)].join('\n');
   }
@@ -352,14 +479,23 @@ export function queuePrompt(db: Db, job: Job, promptId: string, sessionId: strin
 
 export async function prepare(env: ActionEnv, action: Action): Promise<Apply> {
   switch (action.kind) {
-    case 'add_item': case 'update_item': return prepareItems(env, action);
-    case 'extract_entities': return prepareEntities(env, action);
-    case 'categorize': return prepareCategories(env, action);
-    case 'summarize': return prepareSummary(env, action);
-    case 'extract_decisions_requirements': return prepareDecisions(env, action.mode);
-    case 'unanswered_questions': return prepareQuestions(env, action.mode);
-    case 'aggregate': return prepareAggregate(env, action);
-    case 'trigger_rule': return (apply) => ({ trigger: apply.trigger(action.ruleId) });
+    case 'add_item':
+    case 'update_item':
+      return prepareItems(env, action);
+    case 'extract_entities':
+      return prepareEntities(env, action);
+    case 'categorize':
+      return prepareCategories(env, action);
+    case 'summarize':
+      return prepareSummary(env, action);
+    case 'extract_decisions_requirements':
+      return prepareDecisions(env, action.mode);
+    case 'unanswered_questions':
+      return prepareQuestions(env, action.mode);
+    case 'aggregate':
+      return prepareAggregate(env, action);
+    case 'trigger_rule':
+      return (apply) => ({ trigger: apply.trigger(action.ruleId) });
     case 'execute_prompt': {
       if (!env.db.prepare('SELECT 1 FROM prompts WHERE id = ?').get(action.promptId)) throw new PermanentError('Prompt not found');
       // The execution module runs it; without a key the job would only fail, so the run waits instead.
@@ -371,11 +507,20 @@ export async function prepare(env: ActionEnv, action: Action): Promise<Apply> {
       const body = action.body ? String(render(action.body, env.session)).slice(0, 2000) : null;
       return ({ db, session }) => {
         const target = `session:${session.id}`;
-        const users = db.prepare(
-          'SELECT id FROM users WHERE NOT EXISTS (SELECT 1 FROM notifications n WHERE n.user_id = users.id AND n.target_ref = ? AND n.title = ? AND n.read_at IS NULL)',
-        ).all(target, title) as { id: string }[];
+        const users = db
+          .prepare(
+            'SELECT id FROM users WHERE NOT EXISTS (SELECT 1 FROM notifications n WHERE n.user_id = users.id AND n.target_ref = ? AND n.title = ? AND n.read_at IS NULL)',
+          )
+          .all(target, title) as { id: string }[];
         for (const u of users) {
-          db.prepare("INSERT INTO notifications (id, user_id, kind, title, body, target_ref, created_at) VALUES (?,?,'rule',?,?,?,?)").run(newId(), u.id, title, body, target, now());
+          db.prepare("INSERT INTO notifications (id, user_id, kind, title, body, target_ref, created_at) VALUES (?,?,'rule',?,?,?,?)").run(
+            newId(),
+            u.id,
+            title,
+            body,
+            target,
+            now(),
+          );
         }
         return { notified: users.length };
       };

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../api';
-import { ErrorNotice, Skeleton, errorText, formatTime, useLoad } from '../sessions/shared';
+import { ErrorNotice, errorText, formatTime, Skeleton, useLoad } from '../sessions/shared';
 
 interface Job {
   id: string;
@@ -32,7 +32,9 @@ export function RefusedPushes() {
     <section className="stack" aria-labelledby="refused-heading">
       <div className="notice">
         <h2 id="refused-heading">Refused pushes</h2>
-        <button type="button" onClick={reload}>Refresh</button>
+        <button type="button" onClick={reload}>
+          Refresh
+        </button>
       </div>
       {error && <ErrorNotice message={error} onRetry={reload} />}
       {!data && !error && <Skeleton rows={2} />}
@@ -44,7 +46,12 @@ export function RefusedPushes() {
               <span className="chip">{event.outcome}</span> <span className="error">{event.error}</span>
               <div className="muted">
                 {[event.source, event.token, formatTime(event.at)].filter(Boolean).join(' · ')}
-                {event.session_id && <> · <Link to={`/sessions/${encodeURIComponent(event.session_id)}`}>{event.session_title ?? 'session'}</Link></>}
+                {event.session_id && (
+                  <>
+                    {' '}
+                    · <Link to={`/sessions/${encodeURIComponent(event.session_id)}`}>{event.session_title ?? 'session'}</Link>
+                  </>
+                )}
               </div>
             </li>
           ))}
@@ -79,9 +86,13 @@ export function Failures() {
     <section className="stack" aria-labelledby="failures-heading">
       <div className="notice">
         <h2 id="failures-heading">Processing failures</h2>
-        <button type="button" onClick={reload}>Refresh</button>
+        <button type="button" onClick={reload}>
+          Refresh
+        </button>
       </div>
-      <p role="status" className="muted">{message}</p>
+      <p role="status" className="muted">
+        {message}
+      </p>
       {retryError && <ErrorNotice message={retryError} />}
       {error && <ErrorNotice message={error} onRetry={reload} />}
       {!data && !error && <Skeleton rows={2} />}
@@ -92,7 +103,9 @@ export function Failures() {
             <li key={job.id} className="card wrap stack">
               <div>
                 <strong>{job.type}</strong> <span className="chip">{job.status}</span>
-                <div className="muted">attempts {job.attempts}/{job.max_attempts} · {formatTime(job.updated_at)}</div>
+                <div className="muted">
+                  attempts {job.attempts}/{job.max_attempts} · {formatTime(job.updated_at)}
+                </div>
                 {job.last_error && <div className="error">{job.last_error}</div>}
               </div>
               <details>
@@ -100,12 +113,21 @@ export function Failures() {
                 <pre className="code">{JSON.stringify(job.payload, null, 2)}</pre>
                 <ul>
                   {job.history.map((h, i) => (
-                    <li key={i}>Attempt {h.attempt}: {h.outcome ?? 'running'} at {formatTime(h.started_at)}{h.error && ` — ${h.error}`}</li>
+                    // biome-ignore lint/suspicious/noArrayIndexKey: append-only job history
+                    <li key={i}>
+                      Attempt {h.attempt}: {h.outcome ?? 'running'} at {formatTime(h.started_at)}
+                      {h.error && ` — ${h.error}`}
+                    </li>
                   ))}
                 </ul>
               </details>
               <div>
-                <button type="button" disabled={busy !== ''} aria-label={`Retry ${job.type} job from ${formatTime(job.updated_at)}`} onClick={() => void retry(job)}>
+                <button
+                  type="button"
+                  disabled={busy !== ''}
+                  aria-label={`Retry ${job.type} job from ${formatTime(job.updated_at)}`}
+                  onClick={() => void retry(job)}
+                >
                   {busy === job.id ? 'Retrying…' : 'Retry'}
                 </button>
               </div>

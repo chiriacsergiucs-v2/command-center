@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { canonicalJson } from '../../src/shared/session-export.js';
 import { sha256 } from '../../src/server/db.js';
+import { canonicalJson } from '../../src/shared/session-export.js';
 import { testApp } from '../helpers.js';
 
 type Msg = { index: number; role: string; content: string };
@@ -174,8 +174,13 @@ describe('revisions', () => {
     const { push, call, count } = await setup();
     const id = (await push(payload())).body.session_id;
     const patch = payload({
-      mode: 'patch', base_revision: 1, session: { revision: 2 },
-      messages: [{ index: 1, role: 'assistant', content: 'edited' }, { index: 2, role: 'user', content: 'third' }],
+      mode: 'patch',
+      base_revision: 1,
+      session: { revision: 2 },
+      messages: [
+        { index: 1, role: 'assistant', content: 'edited' },
+        { index: 2, role: 'user', content: 'third' },
+      ],
     });
     expect(await push(patch)).toMatchObject({ status: 201, body: { message_count: 3 } });
     expect((await push(patch)).status).toBe(200);
@@ -217,10 +222,22 @@ describe('search, filters and bulk actions', () => {
   async function seeded() {
     const t = await setup();
     const a = (await t.push(payload({ session: { external_id: 'a', project: 'apollo', repo: 'org/a', tags: ['red'] } }))).body.session_id as string;
-    const b = (await t.push(payload({
-      session: { external_id: 'b', title: 'Beta crème', project: 'boreas', repo: 'org/b', tags: ['blue'], started_at: '2026-04-15T23:00:00Z', status: 'archived' },
-      messages: msgs('giraffe'),
-    }))).body.session_id as string;
+    const b = (
+      await t.push(
+        payload({
+          session: {
+            external_id: 'b',
+            title: 'Beta crème',
+            project: 'boreas',
+            repo: 'org/b',
+            tags: ['blue'],
+            started_at: '2026-04-15T23:00:00Z',
+            status: 'archived',
+          },
+          messages: msgs('giraffe'),
+        }),
+      )
+    ).body.session_id as string;
     return { ...t, a, b };
   }
 
@@ -280,10 +297,14 @@ describe('deletion (R-12.9, E26, E27)', () => {
     const at = '2026-03-01T00:00:00Z';
     const collection = (db.prepare('SELECT id FROM collections LIMIT 1').get() as { id: string }).id;
     db.prepare("INSERT INTO items (id, collection_id, title, data_json, created_at, updated_at) VALUES ('i', ?, 't', '{}', ?, ?)").run(collection, at, at);
-    db.prepare("INSERT INTO item_sources (id, item_id, session_id, message_id, role, char_start, char_end, excerpt, created_at) VALUES ('s','i',?,?,'origin',0,5,'hello',?)").run(id, message, at);
+    db.prepare(
+      "INSERT INTO item_sources (id, item_id, session_id, message_id, role, char_start, char_end, excerpt, created_at) VALUES ('s','i',?,?,'origin',0,5,'hello',?)",
+    ).run(id, message, at);
     db.prepare("INSERT INTO claims (id, predicate, value_text, observed_at, created_at) VALUES ('c','p','v',?,?)").run(at, at);
     db.prepare("INSERT INTO claim_sources (id, claim_id, session_id, message_id, excerpt) VALUES ('cs','c',?,?,'hello')").run(id, message);
-    db.prepare("INSERT INTO knowledge_records (id, kind, body, session_id, message_id, excerpt, created_at, updated_at) VALUES ('k','summary','b',?,?,'hello',?,?)").run(id, message, at, at);
+    db.prepare(
+      "INSERT INTO knowledge_records (id, kind, body, session_id, message_id, excerpt, created_at, updated_at) VALUES ('k','summary','b',?,?,'hello',?,?)",
+    ).run(id, message, at, at);
 
     expect((await call(`/api/sessions/${id}`, 'DELETE')).status).toBe(200);
 

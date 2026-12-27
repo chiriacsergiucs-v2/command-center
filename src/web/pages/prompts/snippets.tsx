@@ -1,11 +1,15 @@
-import { useState, type FormEvent } from 'react';
+import { type FormEvent, useState } from 'react';
 import { SNIPPET_KINDS, type SnippetKind, type Variable } from '../../../shared/prompts.js';
 import { api } from '../../api';
 import { Confirm, ErrorNote, label, useAction, useLoad, when } from './common';
 import { VariableList } from './composer';
 import type { Snippet } from './types';
 
-interface Old { version: number; body: string; createdAt: string }
+interface Old {
+  version: number;
+  body: string;
+  createdAt: string;
+}
 
 function History({ snippet, onRolledBack }: { snippet: Snippet; onRolledBack: (s: Snippet) => void }) {
   const list = useLoad<{ versions: Old[] }>(`/snippets/${snippet.id}/versions?at=${snippet.version}`);
@@ -20,8 +24,15 @@ function History({ snippet, onRolledBack }: { snippet: Snippet; onRolledBack: (s
             <strong>v{v.version}</strong> <span className="ps-muted">{when(v.createdAt)}</span>
             <pre className="ps-text">{v.body}</pre>
             {v.version !== snippet.version && (
-              <Confirm question={`Roll back to v${v.version}? Unsaved changes are lost.`} confirmLabel="Roll back"
-                onConfirm={() => void action.run(async () => onRolledBack((await api<{ snippet: Snippet }>(`/snippets/${snippet.id}/rollback`, 'POST', { version: v.version })).snippet))}>
+              <Confirm
+                question={`Roll back to v${v.version}? Unsaved changes are lost.`}
+                confirmLabel="Roll back"
+                onConfirm={() =>
+                  void action.run(async () =>
+                    onRolledBack((await api<{ snippet: Snippet }>(`/snippets/${snippet.id}/rollback`, 'POST', { version: v.version })).snippet),
+                  )
+                }
+              >
                 Roll back
               </Confirm>
             )}
@@ -53,18 +64,53 @@ function Form({ initial, onSaved, onClose }: { initial: Snippet | null; onSaved:
     <section className="card">
       <h2>{initial ? 'Edit snippet' : 'New snippet'}</h2>
       <form className="ps-form" onSubmit={submit}>
-        <label>Kind<select value={kind} onChange={(e) => setKind(e.target.value as SnippetKind)}>{SNIPPET_KINDS.map((k) => <option key={k} value={k}>{label(k)}</option>)}</select></label>
-        <label>Title<input value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={200} /></label>
-        <label>Text<textarea rows={8} value={body} onChange={(e) => setBody(e.target.value)} /></label>
+        <label>
+          Kind
+          <select value={kind} onChange={(e) => setKind(e.target.value as SnippetKind)}>
+            {SNIPPET_KINDS.map((k) => (
+              <option key={k} value={k}>
+                {label(k)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Title
+          <input value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={200} />
+        </label>
+        <label>
+          Text
+          <textarea rows={8} value={body} onChange={(e) => setBody(e.target.value)} />
+        </label>
         <h3>Parameters</h3>
         <VariableList variables={parameters} onChange={setParameters} />
-        {found.length > 0 && <div><button type="button" onClick={() => setParameters([...parameters, ...found.map((name) => ({ name }))])}>Add from text: {found.join(', ')}</button></div>}
+        {found.length > 0 && (
+          <div>
+            <button type="button" onClick={() => setParameters([...parameters, ...found.map((name) => ({ name }))])}>
+              Add from text: {found.join(', ')}
+            </button>
+          </div>
+        )}
         <div className="toolbar">
-          <button type="submit" disabled={action.busy}>Save</button>
-          <button type="button" onClick={onClose}>Close</button>
+          <button type="submit" disabled={action.busy}>
+            Save
+          </button>
+          <button type="button" onClick={onClose}>
+            Close
+          </button>
           {initial && (
-            <Confirm question={`Delete "${initial.title}"?`} confirmLabel="Delete"
-              onConfirm={() => void action.run(async () => { await api(`/snippets/${initial.id}`, 'DELETE'); onSaved(null); })}>Delete</Confirm>
+            <Confirm
+              question={`Delete "${initial.title}"?`}
+              confirmLabel="Delete"
+              onConfirm={() =>
+                void action.run(async () => {
+                  await api(`/snippets/${initial.id}`, 'DELETE');
+                  onSaved(null);
+                })
+              }
+            >
+              Delete
+            </Confirm>
           )}
         </div>
         <ErrorNote error={action.error} />
@@ -79,7 +125,10 @@ export function SnippetsPage() {
   const [kind, setKind] = useState('');
   const [editing, setEditing] = useState<Snippet | 'new' | null>(null);
   const list = useLoad<{ snippets: Snippet[] }>(`/snippets?${new URLSearchParams({ q, kind })}`);
-  const saved = (s: Snippet | null) => { setEditing(s); list.reload(); };
+  const saved = (s: Snippet | null) => {
+    setEditing(s);
+    list.reload();
+  };
   return (
     <div className="ps">
       <h1>Snippets</h1>
@@ -87,12 +136,23 @@ export function SnippetsPage() {
         <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search snippets" aria-label="Search snippets" />
         <select aria-label="Kind" value={kind} onChange={(e) => setKind(e.target.value)}>
           <option value="">All kinds</option>
-          {SNIPPET_KINDS.map((k) => <option key={k} value={k}>{label(k)}</option>)}
+          {SNIPPET_KINDS.map((k) => (
+            <option key={k} value={k}>
+              {label(k)}
+            </option>
+          ))}
         </select>
-        <button type="button" className="primary" onClick={() => setEditing('new')}>New snippet</button>
+        <button type="button" className="primary" onClick={() => setEditing('new')}>
+          New snippet
+        </button>
       </div>
       {editing && (
-        <Form key={editing === 'new' ? 'new' : `${editing.id}@${editing.version}`} initial={editing === 'new' ? null : editing} onSaved={saved} onClose={() => setEditing(null)} />
+        <Form
+          key={editing === 'new' ? 'new' : `${editing.id}@${editing.version}`}
+          initial={editing === 'new' ? null : editing}
+          onSaved={saved}
+          onClose={() => setEditing(null)}
+        />
       )}
       <ErrorNote error={list.error} retry={list.reload} />
       {list.data?.snippets.length === 0 && <p>No snippets {q || kind ? 'match these filters.' : 'yet. Create your first one.'}</p>}
@@ -100,9 +160,20 @@ export function SnippetsPage() {
         {list.data?.snippets.map((s) => (
           <li key={s.id} className="card">
             <h2>{s.title}</h2>
-            <p className="ps-muted">{label(s.kind)} · v{s.version}{s.parameters.length ? ` · ${s.parameters.map((p) => p.name).join(', ')}` : ''}</p>
+            <p className="ps-muted">
+              {label(s.kind)} · v{s.version}
+              {s.parameters.length ? ` · ${s.parameters.map((p) => p.name).join(', ')}` : ''}
+            </p>
             <pre className="ps-text ps-clip">{s.body}</pre>
-            <button type="button" onClick={() => { setEditing(s); window.scrollTo(0, 0); }}>Edit</button>
+            <button
+              type="button"
+              onClick={() => {
+                setEditing(s);
+                window.scrollTo(0, 0);
+              }}
+            >
+              Edit
+            </button>
           </li>
         ))}
       </ul>

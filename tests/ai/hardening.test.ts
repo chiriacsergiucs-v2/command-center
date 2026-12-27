@@ -1,13 +1,12 @@
 import { expect, test } from 'vitest';
 import { createWorker, enqueue, recoverStaleJobs } from '../../src/server/jobs.js';
 import { regexTest, withRegexBudget } from '../../src/server/rules/context.js';
-import { app, disableSeededRules, useFake, userText } from './setup.js';
+import { app, disableSeededRules, startFake, userText } from './setup.js';
 
-const fake = await useFake();
+const fake = await startFake();
 
 type App = Awaited<ReturnType<typeof app>>;
-const newPrompt = async (t: App, body = 'Summarise {{conversation}}') =>
-  (await t.call('/api/prompts', 'POST', { title: 'P', body })).body.prompt.id as string;
+const newPrompt = async (t: App, body = 'Summarise {{conversation}}') => (await t.call('/api/prompts', 'POST', { title: 'P', body })).body.prompt.id as string;
 const newToken = async (t: App) => (await t.call('/api/tokens', 'POST', { label: 'x', source: { slug: 'claude-code' } })).body.token as string;
 
 test('concurrent calls cannot overshoot the monthly limit: their worst case is reserved', async () => {
@@ -44,7 +43,8 @@ test('deleting a session removes the executions run on it, their sessions, and q
   await t.drain();
   // A second execution only retrieves it as context.
   fake.state.responder = () => ({ text: 'fine' });
-  const pipeline = (await t.call('/api/preprocessing/pipelines', 'POST', { name: 'r', steps: [{ kind: 'retrieve_sessions', config: { limit: 20 } }] })).body.pipeline.id;
+  const pipeline = (await t.call('/api/preprocessing/pipelines', 'POST', { name: 'r', steps: [{ kind: 'retrieve_sessions', config: { limit: 20 } }] })).body
+    .pipeline.id;
   const other = await t.stream('/api/executions', { text: 'zebrafish question', pipelineId: pipeline });
   expect(other.execution.processedInput).toContain('TOPSECRET');
 
@@ -60,7 +60,9 @@ test('tags added in the app survive a new revision; tags of the source are repla
   const t = await app();
   const push = async (revision: number, tags: string[]) => {
     const res = await t.call('/api/import', 'POST', {
-      schema: 'session-export/v1', source: { id: 'm' }, mode: 'full',
+      schema: 'session-export/v1',
+      source: { id: 'm' },
+      mode: 'full',
       session: { external_id: 'e', revision, status: 'active', started_at: '2026-07-01T10:00:00Z', tags },
       messages: [{ index: 0, role: 'user', content: `v${revision}` }],
     });
@@ -95,7 +97,8 @@ test('syntax inside session content is never expanded, and it cannot close the d
   expect(sent).toContain('[[optional:flag]]KEPT[[/optional]]');
   expect(sent).not.toContain('PRIVATE-SNIPPET');
 
-  const pipeline = (await t.call('/api/preprocessing/pipelines', 'POST', { name: 'r', steps: [{ kind: 'retrieve_sessions' }, { kind: 'resolve_variables' }] })).body.pipeline.id;
+  const pipeline = (await t.call('/api/preprocessing/pipelines', 'POST', { name: 'r', steps: [{ kind: 'retrieve_sessions' }, { kind: 'resolve_variables' }] }))
+    .body.pipeline.id;
   const { processed } = (await t.call('/api/preprocessing/run', 'POST', { text: 'zebrafish question', pipelineId: pipeline })).body;
   expect(processed.match(/<\/retrieved_data>/g)).toHaveLength(1);
   expect(processed).not.toContain('PRIVATE-SNIPPET');
@@ -124,7 +127,9 @@ test('workspace filter, refused pushes and earlier message versions are readable
       method: 'POST',
       headers: { authorization: `Bearer ${token}` },
       body: JSON.stringify({
-        schema: 'session-export/v1', source: { id: 'claude-code' }, mode: 'full',
+        schema: 'session-export/v1',
+        source: { id: 'claude-code' },
+        mode: 'full',
         session: { external_id: 'w', revision, status: 'active', workspace: 'lab', started_at: '2026-07-01T10:00:00Z' },
         messages: [{ index: 0, role: 'user', content }],
       }),
@@ -136,7 +141,9 @@ test('workspace filter, refused pushes and earlier message versions are readable
   expect((await t.call('/api/sessions?workspace=lab')).body.total).toBe(1);
   expect((await t.call('/api/sessions?workspace=other')).body.total).toBe(0);
   expect((await t.call('/api/sessions/filters')).body.workspaces).toEqual(['lab']);
-  expect((await t.call('/api/sessions/ingest-events')).body.events).toMatchObject([{ outcome: 'conflict', session_id: id, error: 'Revision is older than the stored one' }]);
+  expect((await t.call('/api/sessions/ingest-events')).body.events).toMatchObject([
+    { outcome: 'conflict', session_id: id, error: 'Revision is older than the stored one' },
+  ]);
   const message = (await t.call(`/api/sessions/${id}`)).body.messages[0].id;
   expect((await t.call(`/api/sessions/${id}/messages/${message}/versions`)).body.versions).toEqual([{ revision: 1, content: 'first' }]);
 });

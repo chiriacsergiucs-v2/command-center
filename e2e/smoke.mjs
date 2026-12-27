@@ -24,7 +24,15 @@ async function startServer() {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-e2e-'));
   const child = spawn('node', ['dist/server/index.js'], {
     cwd: root,
-    env: { ...process.env, DATA_DIR: dataDir, PORT: String(PORT), ANTHROPIC_BASE_URL: fake.url, APP_MASTER_KEY: '', APP_MASTER_KEY_FILE: '', SECURE_COOKIES: '0' },
+    env: {
+      ...process.env,
+      DATA_DIR: dataDir,
+      PORT: String(PORT),
+      ANTHROPIC_BASE_URL: fake.url,
+      APP_MASTER_KEY: '',
+      APP_MASTER_KEY_FILE: '',
+      SECURE_COOKIES: '0',
+    },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let log = '';
@@ -112,9 +120,13 @@ async function workflow(browser, width) {
       method: 'POST',
       headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
       body: JSON.stringify({
-        schema: 'session-export/v1', source: { id: 'claude-code' },
+        schema: 'session-export/v1',
+        source: { id: 'claude-code' },
         session: { external_id: 'e2e-1', revision: 1, status: 'active', title: 'Gearbox repair notes', started_at: new Date().toISOString() },
-        messages: [{ index: 0, role: 'user', content: 'Which gearbox seal do I need?' }, { index: 1, role: 'assistant', content: 'The 40mm one.' }],
+        messages: [
+          { index: 0, role: 'user', content: 'Which gearbox seal do I need?' },
+          { index: 1, role: 'assistant', content: 'The 40mm one.' },
+        ],
         mode: 'full',
       }),
     });
@@ -181,7 +193,14 @@ async function workflow(browser, width) {
     await fits('execution history');
   } catch (e) {
     problems.push(`at ${page.url()}: ${e.message}`);
-    console.log((await page.locator('body').innerText().catch(() => '')).slice(0, 3000));
+    console.log(
+      (
+        await page
+          .locator('body')
+          .innerText()
+          .catch(() => '')
+      ).slice(0, 3000),
+    );
   } finally {
     await context.close();
   }

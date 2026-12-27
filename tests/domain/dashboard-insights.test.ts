@@ -1,12 +1,14 @@
 import { describe, expect, test } from 'vitest';
-import { testApp } from '../helpers.js';
 import { widgetKinds } from '../../src/server/dashboard/widgets.js';
+import { testApp } from '../helpers.js';
 
 type App = Awaited<ReturnType<typeof testApp>>;
 
 async function session(app: App, external: string, title: string, content: string, started = '2026-01-15T10:00:00Z') {
   const res = await app.call('/api/import', 'POST', {
-    schema: 'session-export/v1', source: { id: 'test' }, mode: 'full',
+    schema: 'session-export/v1',
+    source: { id: 'test' },
+    mode: 'full',
     session: { external_id: external, revision: 1, status: 'active', title, started_at: started, tags: ['kitchen'] },
     messages: [{ index: 0, role: 'user', content }],
   });
@@ -40,7 +42,10 @@ describe('dashboard (R-6)', () => {
 
   test('order, size and configuration are saved; empty stays empty; delete restores defaults', async () => {
     const app = await testApp();
-    const layout = [{ kind: 'api_usage', w: 4, h: 1, config: {} }, { kind: 'saved_prompts', w: 12, h: 3, config: { rows: 2, favouritesOnly: true } }];
+    const layout = [
+      { kind: 'api_usage', w: 4, h: 1, config: {} },
+      { kind: 'saved_prompts', w: 12, h: 3, config: { rows: 2, favouritesOnly: true } },
+    ];
     expect((await app.call('/api/dashboard/layout', 'PUT', { widgets: layout })).status).toBe(200);
     expect((await widgets(app)).map(({ kind, w, h, config }) => ({ kind, w, h, config }))).toEqual(layout);
     const [first, second] = await widgets(app);
@@ -57,18 +62,28 @@ describe('dashboard (R-6)', () => {
 
 async function claim(app: App, entityId: string, sessionId: string, value: string) {
   const id = `claim-${value}`;
-  app.db.prepare("INSERT INTO claims (id, subject_entity_id, predicate, value_text, observed_at, created_at) VALUES (?,?,'price',?,'2026-01-15','2026-01-15')").run(id, entityId, value);
-  app.db.prepare("INSERT INTO claim_sources (id, claim_id, session_id, excerpt) VALUES (?,?,?,?)").run(`src-${value}`, id, sessionId, `costs ${value}`);
+  app.db
+    .prepare("INSERT INTO claims (id, subject_entity_id, predicate, value_text, observed_at, created_at) VALUES (?,?,'price',?,'2026-01-15','2026-01-15')")
+    .run(id, entityId, value);
+  app.db.prepare('INSERT INTO claim_sources (id, claim_id, session_id, excerpt) VALUES (?,?,?,?)').run(`src-${value}`, id, sessionId, `costs ${value}`);
   return id;
 }
 
 async function world() {
   const app = await testApp();
-  expect((await app.call('/api/rules', 'POST', {
-    name: 'r',
-    condition: { type: 'exists', target: { kind: 'prompt' }, operator: 'exists' },
-    actions: [{ kind: 'extract_entities', entityKinds: ['product'], pattern: 'Kettle\\w+' }, { kind: 'unanswered_questions' }, { kind: 'extract_decisions_requirements' }],
-  })).status).toBe(201);
+  expect(
+    (
+      await app.call('/api/rules', 'POST', {
+        name: 'r',
+        condition: { type: 'exists', target: { kind: 'prompt' }, operator: 'exists' },
+        actions: [
+          { kind: 'extract_entities', entityKinds: ['product'], pattern: 'Kettle\\w+' },
+          { kind: 'unanswered_questions' },
+          { kind: 'extract_decisions_requirements' },
+        ],
+      })
+    ).status,
+  ).toBe(201);
   const one = await session(app, 'one', 'Kettle price research', 'KettleX review\nDecision: buy KettleX\nIs it quiet?');
   const two = await session(app, 'two', 'Kettle price comparison', 'KettleX again and KettleXs', '2026-02-20T10:00:00Z');
   await app.drain();

@@ -26,6 +26,9 @@ const aiLimits = new WeakMap<Db, ReturnType<typeof rateLimiter>>();
 /** Routes that can spend money, limited per kind. */
 export function aiLimit(db: Db, bucket: string): void {
   let limit = aiLimits.get(db);
-  if (!limit) aiLimits.set(db, (limit = rateLimiter(AI_PER_MINUTE, 60_000)));
+  if (!limit) {
+    limit = rateLimiter(AI_PER_MINUTE, 60_000);
+    aiLimits.set(db, limit);
+  }
   limit(bucket);
 }

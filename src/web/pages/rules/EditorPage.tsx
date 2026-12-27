@@ -1,18 +1,21 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import type { Collection } from '../../../shared/collections';
-import { ruleSchema, type RuleDefinition } from '../../../shared/rules';
-import { api, ApiError } from '../../api';
+import { type RuleDefinition, ruleSchema } from '../../../shared/rules';
+import { ApiError, api } from '../../api';
 import { AiNotice, ConfirmButton, ErrorNote, errorText, send, useLoad } from '../collections/util';
-import { ActionsEditor, type ActionDraft, type Choices } from './ActionsEditor';
+import { type ActionDraft, ActionsEditor, type Choices } from './ActionsEditor';
 import { ConditionNode } from './ConditionBuilder';
 import { RuleHistory } from './History';
-import { group, modelCalls, needsAi, nextId, toCondition, toNode, type Node } from './model';
+import { group, modelCalls, type Node, needsAi, nextId, toCondition, toNode } from './model';
 import { Preview } from './Preview';
 import { ReprocessPanel } from './Reprocess';
 
 type Rule = RuleDefinition & { id: string; version: number };
-interface RuleList { rules: Rule[]; aiAvailable: boolean }
+interface RuleList {
+  rules: Rule[];
+  aiAvailable: boolean;
+}
 
 export function EditorPage() {
   const { id } = useParams();
@@ -29,13 +32,30 @@ export function EditorPage() {
     void Promise.all(summaries.data.collections.map((c) => api<Collection>(`/collections/${c.id}`))).then(setCollections, (e) => setError(errorText(e)));
   }
   const failed = rule.error || rules.error || summaries.error || error;
-  if (failed) return <ErrorNote error={failed} onRetry={() => { setError(''); rule.reload(); rules.reload(); summaries.reload(); }} />;
+  if (failed)
+    return (
+      <ErrorNote
+        error={failed}
+        onRetry={() => {
+          setError('');
+          rule.reload();
+          rules.reload();
+          summaries.reload();
+        }}
+      />
+    );
   if ((id && !rule.data) || !rules.data || !collections || (!prompts.data && !prompts.error)) return <p className="loading">Loading…</p>;
   const choices: Choices = { collections, rules: rules.data.rules.filter((r) => r.id !== id), prompts: prompts.data?.prompts ?? [] };
   return <Editor key={id ?? 'new'} rule={id ? rule.data! : null} choices={choices} aiAvailable={rules.data.aiAvailable} />;
 }
 
-interface Draft { name: string; scope: RuleDefinition['scope']; enabled: boolean; condition: Node; actions: ActionDraft[] }
+interface Draft {
+  name: string;
+  scope: RuleDefinition['scope'];
+  enabled: boolean;
+  condition: Node;
+  actions: ActionDraft[];
+}
 
 const fromRule = (rule: Rule | null): Draft => ({
   name: rule?.name ?? '',
@@ -50,7 +70,9 @@ const toDefinition = (d: Draft) => ({
   scope: d.scope,
   enabled: d.enabled,
   condition: toCondition(d.condition),
-  actions: d.actions.map(({ action }) => (action.kind === 'categorize' ? { ...action, categories: action.categories.map((c) => c.trim()).filter(Boolean) } : action)),
+  actions: d.actions.map(({ action }) =>
+    action.kind === 'categorize' ? { ...action, categories: action.categories.map((c) => c.trim()).filter(Boolean) } : action,
+  ),
 });
 
 function Editor({ rule, choices, aiAvailable }: { rule: Rule | null; choices: Choices; aiAvailable: boolean }) {
@@ -62,14 +84,29 @@ function Editor({ rule, choices, aiAvailable }: { rule: Rule | null; choices: Ch
   const [notice, setNotice] = useState('');
   const [conflict, setConflict] = useState(false);
   const [busy, setBusy] = useState(false);
-  const change = (patch: Partial<Draft>) => { setDraft((d) => ({ ...d, ...patch })); setDirty(true); setNotice(''); };
+  const change = (patch: Partial<Draft>) => {
+    setDraft((d) => ({ ...d, ...patch }));
+    setDirty(true);
+    setNotice('');
+  };
 
   function build(): RuleDefinition | null {
     const parsed = ruleSchema.safeParse(toDefinition(draft));
-    setProblems(parsed.success ? '' : [...new Set(parsed.error.issues.map((i) => {
-      const where = i.path.filter((p) => p !== 'children' && p !== 'child').map((p) => (typeof p === 'number' ? `#${p + 1}` : String(p))).join(' ');
-      return `${where}: ${i.message}`;
-    }))].join('\n'));
+    setProblems(
+      parsed.success
+        ? ''
+        : [
+            ...new Set(
+              parsed.error.issues.map((i) => {
+                const where = i.path
+                  .filter((p) => p !== 'children' && p !== 'child')
+                  .map((p) => (typeof p === 'number' ? `#${p + 1}` : String(p)))
+                  .join(' ');
+                return `${where}: ${i.message}`;
+              }),
+            ),
+          ].join('\n'),
+    );
     return parsed.success ? parsed.data : null;
   }
 
@@ -103,17 +140,31 @@ function Editor({ rule, choices, aiAvailable }: { rule: Rule | null; choices: Ch
 
   return (
     <>
-      <p><Link to="/rules">← Rules</Link></p>
-      <h1>{rule ? 'Edit rule' : 'New rule'}{version !== undefined && <span className="badge">v{version}</span>}</h1>
+      <p>
+        <Link to="/rules">← Rules</Link>
+      </p>
+      <h1>
+        {rule ? 'Edit rule' : 'New rule'}
+        {version !== undefined && <span className="badge">v{version}</span>}
+      </h1>
       {needsAi(definition) && <AiNotice available={aiAvailable} />}
       <div className="toolbar">
-        <label className="grow">Name<input maxLength={200} value={draft.name} onChange={(e) => change({ name: e.target.value })} /></label>
-        <label>Scope
+        <label className="grow">
+          Name
+          <input maxLength={200} value={draft.name} onChange={(e) => change({ name: e.target.value })} />
+        </label>
+        <label>
+          Scope
           <select value={draft.scope} onChange={(e) => change({ scope: e.target.value as Draft['scope'] })}>
-            <option value="any">Any session</option><option value="session">Ingested conversations</option><option value="execution">Prompt executions</option>
+            <option value="any">Any session</option>
+            <option value="session">Ingested conversations</option>
+            <option value="execution">Prompt executions</option>
           </select>
         </label>
-        <label className="check"><input type="checkbox" checked={draft.enabled} onChange={(e) => change({ enabled: e.target.checked })} />Enabled</label>
+        <label className="check">
+          <input type="checkbox" checked={draft.enabled} onChange={(e) => change({ enabled: e.target.checked })} />
+          Enabled
+        </label>
       </div>
       <div className="editor">
         <section>
@@ -132,20 +183,44 @@ function Editor({ rule, choices, aiAvailable }: { rule: Rule | null; choices: Ch
         <div className="ai-notice" role="alert">
           <p>This rule was changed elsewhere since you opened it.</p>
           <div className="toolbar">
-            <button type="button" onClick={() => void save(true)}>Overwrite with my version</button>
-            <ConfirmButton label="Discard my changes" confirmLabel="Confirm discard" onConfirm={() => void api<Rule>(`/rules/${rule!.id}`).then(
-              (latest) => { setDraft(fromRule(latest)); setVersion(latest.version); setDirty(false); setConflict(false); setProblems(''); },
-              (e) => setProblems(errorText(e)),
-            )} />
+            <button type="button" onClick={() => void save(true)}>
+              Overwrite with my version
+            </button>
+            <ConfirmButton
+              label="Discard my changes"
+              confirmLabel="Confirm discard"
+              onConfirm={() =>
+                void api<Rule>(`/rules/${rule!.id}`).then(
+                  (latest) => {
+                    setDraft(fromRule(latest));
+                    setVersion(latest.version);
+                    setDirty(false);
+                    setConflict(false);
+                    setProblems('');
+                  },
+                  (e) => setProblems(errorText(e)),
+                )
+              }
+            />
           </div>
         </div>
       )}
       <p role="status">{notice}</p>
       <div className="toolbar">
-        <button type="button" className="primary" disabled={busy || !dirty} onClick={() => void save()}>Save rule</button>
+        <button type="button" className="primary" disabled={busy || !dirty} onClick={() => void save()}>
+          Save rule
+        </button>
         {rule && (
-          <ConfirmButton label="Delete rule" confirmLabel="Delete permanently"
-            onConfirm={() => void api(`/rules/${rule.id}`, 'DELETE').then(() => navigate('/rules'), (e) => setProblems(errorText(e)))} />
+          <ConfirmButton
+            label="Delete rule"
+            confirmLabel="Delete permanently"
+            onConfirm={() =>
+              void api(`/rules/${rule.id}`, 'DELETE').then(
+                () => navigate('/rules'),
+                (e) => setProblems(errorText(e)),
+              )
+            }
+          />
         )}
       </div>
       {rule && (

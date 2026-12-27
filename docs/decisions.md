@@ -64,3 +64,10 @@ ones above. Further rulings:
 - The specification's review fixes were checked by their writer only.
 - Build debt noted in the build goal: inline table cell editing and column resize, drag between
   composer groups, semantic result cache, collection status transitions.
+
+## Changes from the specification made during the build
+
+- Plain numbered SQL migrations over better-sqlite3 instead of Drizzle: the schema already existed as SQL. Cost if wrong: add a Drizzle schema later.
+- One package (`src/shared`, `src/server`, `src/web`) instead of the apps/packages workspace: less configuration. Cost if wrong: move folders.
+- Biome for linting and formatting.
+- API key support and tests were built last, at the owner's request.

@@ -1,5 +1,5 @@
 import type { z } from 'zod';
-import { AiBlocked, AiRefused, type AiProvider, type AiRequest } from '../ai.js';
+import { AiBlocked, type AiProvider, AiRefused, type AiRequest } from '../ai.js';
 import { CallFailed } from '../anthropic/client.js';
 import type { Db } from '../db.js';
 import { PermanentError } from '../jobs.js';
@@ -11,9 +11,7 @@ const MAX_DATA = 400_000;
 export class Skip extends Error {}
 
 /** Model JSON is validated before use; one retry carries the validation error (E9). */
-export async function askJson<T>(
-  db: Db, ai: AiProvider, request: AiRequest, jsonSchema: Record<string, unknown>, parse: (raw: unknown) => T,
-): Promise<T> {
+export async function askJson<T>(_db: Db, ai: AiProvider, request: AiRequest, jsonSchema: Record<string, unknown>, parse: (raw: unknown) => T): Promise<T> {
   let data = request.data.slice(0, MAX_DATA);
   for (let attempt = 1; ; attempt++) {
     if (!ai.available()) throw new Skip(WAITING);
@@ -33,4 +31,7 @@ export async function askJson<T>(
   }
 }
 
-export const parseWith = <T>(schema: z.ZodType<T>) => (raw: unknown): T => schema.parse(raw);
+export const parseWith =
+  <T>(schema: z.ZodType<T>) =>
+  (raw: unknown): T =>
+    schema.parse(raw);

@@ -1,11 +1,11 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import argon2 from 'argon2';
-import { Hono, type Context, type MiddlewareHandler } from 'hono';
+import { type Context, Hono, type MiddlewareHandler } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { z } from 'zod';
 import { audit } from './audit.js';
 import { config } from './config.js';
-import { newId, now, sha256, type Db } from './db.js';
+import { type Db, newId, now, sha256 } from './db.js';
 import { AppError } from './errors.js';
 import { clientAddress as client, rateLimiter } from './rate-limit.js';
 
@@ -13,7 +13,15 @@ export type AuthEnv = { Variables: { userId: string } };
 
 const COOKIE = 'cc_session';
 const TTL_MS = 14 * 24 * 3600 * 1000;
-const credentials = z.object({ email: z.string().trim().toLowerCase().max(200).regex(/^[^\s@]+@[^\s@]+$/), password: z.string().min(10).max(200) });
+const credentials = z.object({
+  email: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .max(200)
+    .regex(/^[^\s@]+@[^\s@]+$/),
+  password: z.string().min(10).max(200),
+});
 
 function isTimeZone(value: string): boolean {
   try {
@@ -24,7 +32,12 @@ function isTimeZone(value: string): boolean {
   }
 }
 
-interface SessionRow { id: string; user_id: string; csrf_token: string; expires_at: string }
+interface SessionRow {
+  id: string;
+  user_id: string;
+  csrf_token: string;
+  expires_at: string;
+}
 
 function findSession(db: Db, c: Context): SessionRow | undefined {
   const token = getCookie(c, COOKIE);
@@ -39,7 +52,13 @@ function startSession(db: Db, c: Context, userId: string): string {
   const at = now();
   db.prepare('DELETE FROM sessions_auth WHERE expires_at <= ?').run(at);
   db.prepare('INSERT INTO sessions_auth (id, user_id, token_hash, csrf_token, expires_at, created_at, last_seen_at) VALUES (?,?,?,?,?,?,?)').run(
-    newId(), userId, sha256(token), csrf, new Date(Date.now() + TTL_MS).toISOString(), at, at,
+    newId(),
+    userId,
+    sha256(token),
+    csrf,
+    new Date(Date.now() + TTL_MS).toISOString(),
+    at,
+    at,
   );
   setCookie(c, COOKIE, token, { httpOnly: true, sameSite: 'Lax', secure: config.secureCookies, path: '/', maxAge: TTL_MS / 1000 });
   return csrf;
