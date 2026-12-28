@@ -112,12 +112,6 @@ Create a token under Settings, API tokens, then send `session-export/v1` documen
 - [Decisions](docs/decisions.md)
 - [Product specification](docs/spec/ai-session-intelligence.md) (describes the target, not only what is built)
 
-## Deploy to Render
-
-[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/chiriacsergiucs-v2/command-center)
-
-`render.yaml` creates one paid web service with a 1 GB disk at `/data`. Open the service address as soon as it is live and create your account: until you do, anyone who reaches the address can. Backups stay on the same disk, so download copies from Settings.
-
 ## License
 
 MIT, see [LICENSE](LICENSE).
