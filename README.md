@@ -111,3 +111,7 @@ Create a token under Settings, API tokens, then send `session-export/v1` documen
 - [Other endpoints](docs/api.md)
 - [Decisions](docs/decisions.md)
 - [Product specification](docs/spec/ai-session-intelligence.md) (describes the target, not only what is built)
+
+## License
+
+MIT, see [LICENSE](LICENSE).
