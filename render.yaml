@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: command-center
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    plan: 0.5c-512mb # a disk needs a paid plan
+    healthCheckPath: /healthz
+    autoDeployTrigger: off
+    envVars:
+      - key: PORT
+        value: '3000'
+      - key: SECURE_COOKIES
+        value: '1'
+      - key: APP_MASTER_KEY
+        generateValue: true
+    disk:
+      name: app-data
+      mountPath: /data
+      sizeGB: 1
