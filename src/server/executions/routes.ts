@@ -2,6 +2,7 @@ import { type Context, Hono } from 'hono';
 import { streamSSE } from 'hono/streaming';
 import { z } from 'zod';
 import type { AiProvider } from '../ai.js';
+import { purgeAiCache } from '../anthropic/cache.js';
 import type { Module } from '../app.js';
 import { audit } from '../audit.js';
 import type { AuthEnv } from '../auth.js';
@@ -105,6 +106,8 @@ export function executionModules(db: Db, ai: AiProvider): Module[] {
     const row = executionRow(db, c.req.param('id'));
     if (row.status === 'running') throw new AppError(409, 'Stop the execution first');
     db.transaction(() => {
+      // Its input and output also reach answers of unknown origin; the rest goes with its session below.
+      purgeAiCache(db, []);
       if (row.session_id) deleteSession(db, row.session_id);
       db.prepare('DELETE FROM executions WHERE id = ?').run(row.id);
       audit(db, c.get('userId'), 'execution.delete', 'execution', row.id);

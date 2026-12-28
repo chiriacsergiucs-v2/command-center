@@ -202,7 +202,8 @@ export function continueExecution(db: Db, id: string, content: string): void {
     const row = executionRow(db, id);
     if (row.status === 'running') throw new AppError(409, 'This execution is still running');
     const params = JSON.parse(row.params_json) as Params;
-    preflight(db, { model: row.model, system: params.system, maxTokens: params.maxTokens, messages: [...history(db, id), { role: 'user', content }] });
+    const messages = [...history(db, id), { role: 'user' as const, content }];
+    preflight(db, { model: row.model, system: params.system, maxTokens: params.maxTokens, messages, cache: true });
     db.prepare(
       "UPDATE executions SET status = 'running', stop_reason = NULL, refusal_category = NULL, output_text = NULL, finished_at = NULL WHERE id = ?",
     ).run(id);
@@ -243,13 +244,17 @@ export async function runTurn(db: Db, id: string, events: TurnEvents = {}): Prom
   let stopReason: string | null = null;
   let refusal: string | null = null;
   let error: string | null = null;
+  const messages = history(db, id);
   try {
     const result = await callModel(db, {
       purpose: 'execution',
       executionId: id,
       model: row.model,
       system: params.system,
-      messages: history(db, id),
+      messages,
+      // Follow-ups only. A first turn is mostly a one-off (automated runs always are), so writing it
+      // would cost 25% more on its input to save only when a reply comes within five minutes.
+      cache: messages.length > 1,
       maxTokens: params.maxTokens,
       effort: params.effort,
       thinking: params.thinking,

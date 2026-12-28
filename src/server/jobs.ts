@@ -22,6 +22,16 @@ const MAX_DEPTH = 3;
 
 export class PermanentError extends Error {}
 
+/** Thrown by a handler that waits for something: the job runs again later and no attempt is used up. */
+export class Deferred extends Error {
+  constructor(
+    readonly delayMs: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
 interface EnqueueOptions {
   dedupeKey?: string;
   maxAttempts?: number;
@@ -82,8 +92,11 @@ export function recoverStaleJobs(db: Db): number {
 export function retryJob(db: Db, id: string): boolean {
   return (
     db
-      .prepare("UPDATE jobs SET status = 'queued', attempts = 0, run_after = ?, last_error = NULL, updated_at = ? WHERE id = ? AND status IN ('failed','dead')")
-      .run(now(), now(), id).changes === 1
+      // An explicit retry asks the model again instead of reusing cached answers.
+      .prepare(
+        "UPDATE jobs SET status = 'queued', attempts = 0, run_after = ?, last_error = NULL, updated_at = ?, payload_json = json_set(payload_json, '$.freshSince', ?) WHERE id = ? AND status IN ('failed','dead')",
+      )
+      .run(now(), now(), now(), id).changes === 1
   );
 }
 
@@ -109,7 +122,10 @@ function claim(db: Db, types: string[]): JobRow | undefined {
     .get(new Date(Date.now() + LEASE_MS).toISOString(), now(), now(), ...types) as JobRow | undefined;
 }
 
-export function createWorker(db: Db, handlers: Partial<Record<JobType, JobHandler>>) {
+const TICK_MS = 30_000;
+
+export function createWorker(db: Db, handlers: Partial<Record<JobType, JobHandler>>, tick?: () => Promise<void>) {
+  let ticked = 0;
   /** Runs one queued job; returns false when the queue has nothing to do. */
   async function runNext(): Promise<boolean> {
     const row = claim(db, Object.keys(handlers));
@@ -135,9 +151,18 @@ export function createWorker(db: Db, handlers: Partial<Record<JobType, JobHandle
     } finally {
       clearInterval(heartbeat);
     }
+    if (error instanceof Deferred) {
+      db.prepare(
+        "UPDATE jobs SET status = 'queued', attempts = attempts - 1, lease_until = NULL, last_error = ?, run_after = ?, updated_at = ? WHERE id = ? AND status = 'running'",
+      ).run(error.message, new Date(Date.now() + error.delayMs).toISOString(), now(), job.id);
+      return true;
+    }
     const message = error === undefined ? null : error instanceof Error ? error.message : String(error);
     const attemptNo = (db.prepare('SELECT COALESCE(MAX(attempt), 0) + 1 AS n FROM job_attempts WHERE job_id = ?').get(job.id) as { n: number }).n;
     db.transaction(() => {
+      // Batch answers this job rejected are kept only while it runs or waits.
+      const done = () => db.prepare('DELETE FROM ai_rejected WHERE job_id = ?').run(job.id);
+      if (error === undefined || error instanceof PermanentError || job.attempts >= job.maxAttempts) done();
       db.prepare('INSERT INTO job_attempts (id, job_id, attempt, started_at, finished_at, outcome, error) VALUES (?,?,?,?,?,?,?)').run(
         newId(),
         job.id,
@@ -177,6 +202,10 @@ export function createWorker(db: Db, handlers: Partial<Record<JobType, JobHandle
     try {
       // Every pass, not only at start: a lease left by a crashed process may still be valid at restart.
       recoverStaleJobs(db);
+      if (tick && Date.now() - ticked >= TICK_MS) {
+        ticked = Date.now();
+        await tick();
+      }
       busy = await runNext();
     } catch (e) {
       console.error('worker error', e instanceof Error ? e.message : e);

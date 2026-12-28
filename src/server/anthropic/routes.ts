@@ -8,11 +8,14 @@ import { rateLimiter } from '../rate-limit.js';
 import { resumeWaiting } from '../rules/engine.js';
 import { callModel, knownModel, modelList } from './client.js';
 import {
+  backgroundModel,
+  batchEnabled,
   defaultModel,
   deleteApiKey,
   insertPrice,
   maskKey,
   monthlyLimitUsd,
+  pendingBatchMicros,
   prices,
   readApiKey,
   saveApiKey,
@@ -34,6 +37,9 @@ export function anthropicModules(db: Db): Module[] {
       maskedKey: key ? maskKey(key) : null,
       keyError: error,
       defaultModel: defaultModel(db),
+      backgroundModel: backgroundModel(db),
+      batchBackground: batchEnabled(db),
+      pendingBatchUsd: pendingBatchMicros(db) / 1e6,
       monthlyLimitUsd: monthlyLimitUsd(db),
       tokenCap: tokenCap(db),
       spentThisMonthUsd: spentThisMonthMicros(db) / 1e6,
@@ -68,13 +74,18 @@ export function anthropicModules(db: Db): Module[] {
     const body = z
       .object({
         defaultModel: z.string().min(1).max(100).optional(),
+        backgroundModel: z.string().min(1).max(100).optional(),
+        batchBackground: z.boolean().optional(),
         monthlyLimitUsd: z.number().min(0).max(1_000_000).nullable().optional(),
         tokenCap: z.int().min(1).max(10_000_000).nullable().optional(),
       })
       .parse(await c.req.json());
     if (body.defaultModel !== undefined) await knownModel(db, body.defaultModel);
+    if (body.backgroundModel !== undefined) await knownModel(db, body.backgroundModel);
     db.transaction(() => {
       if (body.defaultModel !== undefined) setSetting(db, 'default_model', body.defaultModel);
+      if (body.backgroundModel !== undefined) setSetting(db, 'background_model', body.backgroundModel);
+      if (body.batchBackground !== undefined) setSetting(db, 'batch_background', body.batchBackground ? '1' : '0');
       if (body.monthlyLimitUsd !== undefined) setSetting(db, 'monthly_spend_limit_usd', String(body.monthlyLimitUsd ?? 'none'));
       if (body.tokenCap !== undefined) setSetting(db, 'per_execution_token_cap', String(body.tokenCap ?? 'none'));
       audit(db, c.get('userId'), 'anthropic.settings_update', undefined, undefined, body);
@@ -92,6 +103,8 @@ export function anthropicModules(db: Db): Module[] {
       effectiveFrom: now(),
       cacheReadUsd: body.cacheReadUsd ?? body.inputUsd * 0.1,
       cacheWriteUsd: body.cacheWriteUsd ?? body.inputUsd * 1.25,
+      // Editing the base price keeps the long-prompt tier.
+      long: prices(db).find((p) => p.model === body.model)?.long,
     });
     audit(db, c.get('userId'), 'anthropic.price_update', 'price', body.model);
     return c.json(state());

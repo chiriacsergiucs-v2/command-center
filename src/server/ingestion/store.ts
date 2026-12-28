@@ -1,3 +1,4 @@
+import { purgeAiCache } from '../anthropic/cache.js';
 import { type Db, now } from '../db.js';
 import { indexDoc } from '../search.js';
 
@@ -65,6 +66,11 @@ function redactRetrieved(db: Db, sessionId: string): void {
       'SELECT r.execution_id AS id, r.entry, e.session_id AS copy FROM execution_retrievals r JOIN executions e ON e.id = r.execution_id WHERE r.session_id = ?',
     )
     .all(sessionId) as { id: string; entry: string; copy: string | null }[];
+  // The quoting sessions hold this text too.
+  purgeAiCache(
+    db,
+    rows.flatMap((r) => (r.copy ? [r.copy] : [])),
+  );
   for (const { id, entry, copy } of rows) {
     // The step log holds before and after texts and diffs of them, so it goes as a whole.
     db.prepare("UPDATE executions SET processed_input = replace(processed_input, ?, ?), transform_log_json = '[]' WHERE id = ?").run(entry, REMOVED, id);
@@ -101,6 +107,8 @@ function deleteExecutionsOf(db: Db, sessionId: string): void {
 }
 
 export function deleteSession(db: Db, sessionId: string): void {
+  // Cached model answers are derived text too.
+  purgeAiCache(db, [sessionId]);
   redactRetrieved(db, sessionId);
   deleteExecutionsOf(db, sessionId);
   const messageIds = (db.prepare('SELECT id FROM messages WHERE session_id = ?').all(sessionId) as { id: string }[]).map((r) => r.id);

@@ -1,3 +1,4 @@
+import { pollBatches } from './anthropic/batch.js';
 import { anthropicAi } from './anthropic/provider.js';
 import { anthropicModules } from './anthropic/routes.js';
 import { createApp } from './app.js';
@@ -31,16 +32,20 @@ export function buildServer(db: Db) {
   ];
   const app = createApp(db, modules, (userId) => seedWishlist(db, userId));
   const rules = ruleJobHandlers(db, ai);
-  const worker = createWorker(db, {
-    ...rules,
-    // Each new session revision goes to the rules and then to the postprocessing pipelines.
-    async process_session(job) {
-      await rules.process_session!(job);
-      const { sessionId, revision } = job.payload as { sessionId: string; revision: number };
-      triggerPipelines(db, job, sessionId, revision);
+  const worker = createWorker(
+    db,
+    {
+      ...rules,
+      // Each new session revision goes to the rules and then to the postprocessing pipelines.
+      async process_session(job) {
+        await rules.process_session!(job);
+        const { sessionId, revision } = job.payload as { sessionId: string; revision: number };
+        triggerPipelines(db, job, sessionId, revision);
+      },
+      execute_prompt: executePromptHandler(db, ai),
+      run_pipeline: pipelineHandler(db, ai),
     },
-    execute_prompt: executePromptHandler(db, ai),
-    run_pipeline: pipelineHandler(db, ai),
-  });
+    () => pollBatches(db),
+  );
   return { app, worker };
 }

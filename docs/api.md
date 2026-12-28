@@ -132,9 +132,9 @@ Editor actions, `POST /api/prompts/:id/edit/<action>`; all take `{version, start
 
 | Endpoint | Notes |
 |---|---|
-| `GET /api/anthropic` | `{configured, maskedKey, keyError, defaultModel, monthlyLimitUsd, tokenCap, spentThisMonthUsd, prices}`; the key is never returned |
+| `GET /api/anthropic` | `{configured, maskedKey, keyError, defaultModel, backgroundModel, batchBackground, pendingBatchUsd, monthlyLimitUsd, tokenCap, spentThisMonthUsd, prices}`; a price may have `long` (rates for prompts over `long.overTokens`); the key is never returned |
 | `PUT` · `DELETE /api/anthropic/key` | `{key}` |
-| `PUT /api/anthropic/settings` | `{defaultModel?, monthlyLimitUsd?, tokenCap?}`; `null` switches a limit off; unknown model is 422 |
+| `PUT /api/anthropic/settings` | `{defaultModel?, backgroundModel?, batchBackground?, monthlyLimitUsd?, tokenCap?}`; `null` switches a limit off; unknown model is 422 |
 | `PUT /api/anthropic/prices` | `{model, inputUsd, outputUsd, cacheReadUsd?, cacheWriteUsd?}` per million tokens; a new version from now |
 | `GET /api/anthropic/models?refresh=1` | `{models, source: api or price_table, fetchedAt, error}`; cached 24 h |
 | `POST /api/anthropic/test` | one small call: `{ok, model, costUsdMicros, error}`; 10 per minute |
@@ -142,6 +142,20 @@ Editor actions, `POST /api/prompts/:id/edit/<action>`; all take `{version, start
 Defaults: model `claude-opus-5-6`, 20 USD per calendar month (UTC), 200000 tokens per execution
 (estimated input plus `max_tokens`; `max_tokens` is lowered to fit). Before every call the app
 estimates the input at 4 characters per token; a blocked call answers 409 (no key) or 429.
+
+Running cost:
+
+- `defaultModel` runs executions. `backgroundModel` (default `claude-sonnet-5-6`) runs everything
+  else: rule AI, summaries, queries, classification, pre- and postprocessing, editor actions.
+- Execution follow-up turns use prompt caching; a first turn does not.
+- A background answer is reused for 30 days when model, instructions, data, schema and effort are
+  identical; only answers that ended normally and passed validation. A hit is a usage record with
+  cost 0. Rule reprocess, a manual pipeline run, a job retry and editor actions ask again.
+  Deleting a session (or a re-push that removes messages) removes the answers built from it and
+  those of unknown origin (queries, preprocessing, editor); the data export includes the cache.
+- `batchBackground` (default off) sends the AI calls of rule and postprocessing jobs through the
+  Message Batches API at half price. Results can take up to 24 hours. Aggregate actions stay direct.
+  Pending batches count against the spend limit at their worst case.
 
 ## Executions
 

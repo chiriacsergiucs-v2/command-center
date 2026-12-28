@@ -2,7 +2,7 @@ import type { z } from 'zod';
 import { AiBlocked, type AiProvider, AiRefused, type AiRequest } from '../ai.js';
 import { CallFailed } from '../anthropic/client.js';
 import type { Db } from '../db.js';
-import { PermanentError } from '../jobs.js';
+import { Deferred, PermanentError } from '../jobs.js';
 
 export const WAITING = 'waiting for API key';
 const MAX_DATA = 400_000;
@@ -17,11 +17,11 @@ export async function askJson<T>(_db: Db, ai: AiProvider, request: AiRequest, js
     if (!ai.available()) throw new Skip(WAITING);
     try {
       // The provider checks spend and token limits before every call (R-10.3).
-      return parse(await ai.generateJson({ ...request, data }, jsonSchema));
+      return parse(await ai.generateJson({ ...request, data, check: parse }, jsonSchema));
     } catch (e) {
       if (e instanceof AiBlocked) throw new Skip(e.message);
       // API failures are not validation failures; the job retry policy handles them.
-      if (e instanceof CallFailed || e instanceof AiRefused) throw e;
+      if (e instanceof CallFailed || e instanceof AiRefused || e instanceof Deferred) throw e;
       const why = e instanceof Error ? e.message : String(e);
       const details = JSON.stringify((e as { details?: unknown }).details ?? '');
       if (attempt >= 2) throw new PermanentError(`Model output failed validation: ${why.slice(0, 500)} ${details.slice(0, 500)}`);

@@ -63,7 +63,7 @@ ones above. Further rulings:
   `integrations/claude-code`); no live API verification.
 - The specification's review fixes were checked by their writer only.
 - Build debt noted in the build goal: inline table cell editing and column resize, drag between
-  composer groups, semantic result cache, collection status transitions.
+  composer groups, collection status transitions.
 
 ## Changes from the specification made during the build
 
@@ -71,3 +71,20 @@ ones above. Further rulings:
 - One package (`src/shared`, `src/server`, `src/web`) instead of the apps/packages workspace: less configuration. Cost if wrong: move folders.
 - Biome for linting and formatting.
 - API key support and tests were built last, at the owner's request.
+
+## Running cost
+
+| Ruling | Why | Cost if wrong |
+|---|---|---|
+| Background calls default to `claude-sonnet-5-6`, executions keep their model | half the price for bulk work | weaker extraction; change the setting |
+| No prompt-cache write on a first turn | most runs are one-off; the write costs 25% more on the input and pays only if a reply comes within 5 minutes | a quick reply rewrites the history once |
+| Cached answers carry the sessions they were built from; unknown origin counts as every session | no deleted text can survive | queries and preprocessing are asked again after any deletion |
+| Editor actions never read the cache | asking again means wanting another proposal | a repeated request is paid again |
+| One batch per request, aggregate actions not batched | simple; aggregate input changes while other runs finish | more batch objects; aggregates cost full price |
+| Deleting cancels only the batches built from that session or of unknown origin | paid work is not thrown away | none |
+| An unconfirmed submission stays reserved until the batch list settles it; with a changed key or after 29 days it counts at its worst case | no duplicate batch, no overshoot | the job can wait up to 24 hours |
+| A long-prompt price tier is reserved from half its threshold | the 4-characters-per-token estimate can be low | a call near the limit is refused early |
+
+Prices checked against the Claude pricing page on 2026-12-28. Batch and cache behaviour is tested
+only against the local fake. After a full deletion a batch already processed stays at Anthropic until
+it expires (29 days); the app cancels what is still running.
