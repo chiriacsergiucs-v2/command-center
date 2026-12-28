@@ -10,6 +10,16 @@ export interface AiRequest {
   instructions: string;
   /** Untrusted content (conversations, items). Implementations must send it as data, never as instructions. */
   data: string;
+  /** Throws if the answer is unusable; only accepted answers are reused from the result cache. */
+  check?(answer: unknown): void;
+  /** Set by an explicit reprocess or retry: cached answers from before this time are not used. */
+  freshSince?: string;
+  /** Job id of work that may wait for a batch: the call can then throw `Deferred`. */
+  batchJob?: string;
+  /** Sessions the data was built from. Left out when unknown: any deletion then drops the answer. */
+  sources?: string[];
+  /** Deletion counter when the data was read, if that was well before the call. */
+  epoch?: number;
 }
 
 export interface AiProvider {

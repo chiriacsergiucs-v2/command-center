@@ -8,12 +8,16 @@ interface Price {
   outputUsd: number;
   cacheReadUsd: number;
   cacheWriteUsd: number;
+  long?: { overTokens: number; inputUsd: number; outputUsd: number } | null;
 }
 interface State {
   configured: boolean;
   maskedKey: string | null;
   keyError: string | null;
   defaultModel: string;
+  backgroundModel: string;
+  batchBackground: boolean;
+  pendingBatchUsd: number;
   monthlyLimitUsd: number | null;
   tokenCap: number | null;
   spentThisMonthUsd: number;
@@ -68,7 +72,13 @@ export function Anthropic() {
     const form = new FormData(event.currentTarget);
     const number = (name: string) => (String(form.get(name)).trim() === '' ? null : Number(form.get(name)));
     void run(async () => {
-      await api('/anthropic/settings', 'PUT', { defaultModel: form.get('model'), monthlyLimitUsd: number('limit'), tokenCap: number('cap') });
+      await api('/anthropic/settings', 'PUT', {
+        defaultModel: form.get('model'),
+        backgroundModel: form.get('background'),
+        batchBackground: form.get('batch') === 'on',
+        monthlyLimitUsd: number('limit'),
+        tokenCap: number('cap'),
+      });
       return 'Settings saved.';
     });
   }
@@ -144,20 +154,31 @@ export function Anthropic() {
             </div>
           </form>
           <form
-            key={`${data.defaultModel}:${data.monthlyLimitUsd}:${data.tokenCap}:${models.data?.models.length ?? 0}`}
+            key={`${data.defaultModel}:${data.backgroundModel}:${data.batchBackground}:${data.monthlyLimitUsd}:${data.tokenCap}:${models.data?.models.length ?? 0}`}
             className="card stack"
             onSubmit={saveLimits}
           >
+            {(
+              [
+                ['model', 'Default model for executions', data.defaultModel],
+                ['background', 'Background model (rules, summaries, queries, pipelines, editor)', data.backgroundModel],
+              ] as const
+            ).map(([name, title, value]) => (
+              <label key={name}>
+                {title}
+                <select name={name} defaultValue={value}>
+                  {!models.data?.models.some((m) => m.id === value) && <option value={value}>{value}</option>}
+                  {models.data?.models.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ))}
             <label>
-              Default model
-              <select name="model" defaultValue={data.defaultModel}>
-                {!models.data?.models.some((m) => m.id === data.defaultModel) && <option value={data.defaultModel}>{data.defaultModel}</option>}
-                {models.data?.models.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name}
-                  </option>
-                ))}
-              </select>
+              <input name="batch" type="checkbox" defaultChecked={data.batchBackground} /> Send background AI rules and postprocessing as batches (half price;
+              results can take up to 24 hours)
             </label>
             {(models.error || models.data?.error) && <p className="error">{models.error || models.data?.error}</p>}
             <label>
@@ -168,7 +189,10 @@ export function Anthropic() {
               Token cap per execution, input plus output (empty: no cap)
               <input name="cap" type="number" min={1} step={1} defaultValue={data.tokenCap ?? ''} />
             </label>
-            <p className="muted">Spent this month: ${data.spentThisMonthUsd.toFixed(4)}</p>
+            <p className="muted">
+              Spent this month: ${data.spentThisMonthUsd.toFixed(4)}
+              {data.pendingBatchUsd > 0 && `, plus up to $${data.pendingBatchUsd.toFixed(4)} in pending batches`}
+            </p>
             <div>
               <button type="submit" disabled={busy}>
                 Save settings
@@ -181,6 +205,11 @@ export function Anthropic() {
               <form key={`${p.model}:${p.inputUsd}:${p.outputUsd}:${p.cacheReadUsd}:${p.cacheWriteUsd}`} className="toolbar" onSubmit={savePrice}>
                 <input type="hidden" name="model" value={p.model} />
                 <strong>{p.model}</strong>
+                {p.long && (
+                  <span className="muted">
+                    Prompts over {p.long.overTokens.toLocaleString()} tokens: ${p.long.inputUsd} in, ${p.long.outputUsd} out
+                  </span>
+                )}
                 {PRICE_FIELDS.map(([name, title]) => (
                   <label key={name}>
                     {title}

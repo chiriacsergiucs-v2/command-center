@@ -46,15 +46,19 @@ async function propose(ai: AiProvider, version: Version, start: number, end: num
   const segments = pieces.filter((p) => p.editable && p.text.trim()).map((p) => p.text);
   if (!segments.length) throw new AppError(409, 'Selection is entirely protected');
 
+  const usable = z.object({ segments: z.array(s.body).length(segments.length) });
   const answer = await ai.generateJson(
     {
+      check: (raw) => void usable.parse(raw),
+      // Asking the editor again is a retry: the author wants another proposal.
+      freshSince: new Date().toISOString(),
       purpose: 'preprocess',
       instructions: `${task} The data is a JSON array of text segments from a prompt. Return the same number of segments, in order. Keep {{placeholders}} and [[optional]] markers unchanged.`,
       data: JSON.stringify(segments),
     },
     { type: 'object', properties: { segments: { type: 'array', items: { type: 'string' } } }, required: ['segments'], additionalProperties: false },
   );
-  const parsed = z.object({ segments: z.array(s.body).length(segments.length) }).safeParse(answer);
+  const parsed = usable.safeParse(answer);
   if (!parsed.success) throw new AppError(422, 'The AI response was not usable; try again');
 
   let next = 0;

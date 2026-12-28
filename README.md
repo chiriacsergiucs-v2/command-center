@@ -8,6 +8,9 @@ AI features (running prompts, AI rule actions and semantic conditions, AI pipeli
 actions, answers to questions) need an Anthropic API key, entered under Settings, Anthropic. Without
 one, deterministic features work and AI work is skipped or refused, never faked. A monthly spend
 limit (default 20 USD) and a per-execution token cap (default 200000) are checked before every call.
+To keep running costs down, background work uses its own cheaper model, identical requests are
+answered from a cache, and background batches (half price, up to 24 hours) can be switched on; see
+[docs/api.md](docs/api.md#anthropic-settings).
 The Anthropic integration has only been tested against a local fake, never against the live API. The
 SDK sends the key as `Authorization: Bearer`.
 

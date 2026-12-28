@@ -1,5 +1,6 @@
 /**
- * A stand-in for the Anthropic API on 127.0.0.1: GET /v1/models and streaming POST /v1/messages.
+ * A stand-in for the Anthropic API on 127.0.0.1: GET /v1/models, streaming POST /v1/messages and the
+ * Message Batches endpoints.
  * Set process.env.ANTHROPIC_BASE_URL to `url` before the application is built.
  */
 import { createServer, type IncomingHttpHeaders, type ServerResponse } from 'node:http';
@@ -15,7 +16,20 @@ export interface MessageBody {
   temperature?: number;
   thinking?: unknown;
   tools?: unknown;
+  cache_control?: { type: string };
 }
+
+export interface FakeBatch {
+  id: string;
+  requests: { custom_id: string; params: MessageBody }[];
+  status: 'in_progress' | 'canceling' | 'ended';
+  results: unknown[];
+  deleted: boolean;
+  createdAt: string;
+}
+
+/** How a finished batch request came out: a reply, or one of the failure result types. */
+export type BatchOutcome = Reply | { type: 'errored'; errorType?: string } | { type: 'expired' } | { type: 'canceled' };
 
 export interface Seen {
   method: string;
@@ -53,7 +67,42 @@ export async function fakeAnthropic(defaultPort = 0) {
   const seen: Seen[] = [];
   const queue: Reply[] = [];
   const hanging = new Set<ServerResponse>();
-  const state = { responder: ((): Reply => ({ text: 'OK' })) as Responder, goodKey: null as string | null };
+  const batches: FakeBatch[] = [];
+  let origin = '';
+  const batchObject = (b: FakeBatch) => ({
+    id: b.id,
+    type: 'message_batch',
+    processing_status: b.status,
+    results_url: b.status === 'ended' ? `${origin}/v1/messages/batches/${b.id}/results` : null,
+    created_at: b.createdAt,
+    archived_at: null,
+    request_counts: { processing: 0, succeeded: 0, errored: 0, canceled: 0, expired: 0 },
+  });
+  const result = (params: MessageBody, outcome: BatchOutcome) => {
+    if ('type' in outcome) {
+      if (outcome.type !== 'errored') return { type: outcome.type };
+      return { type: 'errored', error: { type: 'error', error: { type: outcome.errorType ?? 'api_error', message: 'fake' } } };
+    }
+    return {
+      type: 'succeeded',
+      message: {
+        id: 'msg_batch',
+        type: 'message',
+        role: 'assistant',
+        model: params.model,
+        content: [{ type: 'text', text: outcome.text ?? 'OK' }],
+        stop_reason: outcome.stopReason ?? 'end_turn',
+        stop_details: outcome.stopDetails ?? null,
+        usage: outcome.usage ?? { input_tokens: 100, output_tokens: 20 },
+      },
+    };
+  };
+  const state = {
+    responder: ((): Reply => ({ text: 'OK' })) as Responder,
+    goodKey: null as string | null,
+    /** Accept the next batch, then drop the connection ('reset') or answer with this status. */
+    loseBatchResponse: null as string | number | null,
+  };
 
   const server = createServer((req, res) => {
     let raw = '';
@@ -72,6 +121,52 @@ export async function fakeAnthropic(defaultPort = 0) {
         res.writeHead(200, { 'content-type': 'application/json' });
         const data = MODELS.map((id) => ({ type: 'model', id, display_name: id.toUpperCase(), max_tokens: 64_000, capabilities: null }));
         return res.end(JSON.stringify({ data, has_more: false, first_id: MODELS[0], last_id: MODELS.at(-1) }));
+      }
+      const reply200 = (value: unknown) => {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify(value));
+      };
+      if (path === '/v1/messages/batches' && req.method === 'POST') {
+        // A queued error status refuses the batch before it exists.
+        const refusal = queue[0]?.status ? queue.shift()?.status : undefined;
+        if (refusal) return fail(refusal);
+        const { requests } = body as unknown as Pick<FakeBatch, 'requests'>;
+        const batch: FakeBatch = {
+          id: `msgbatch_${batches.length + 1}`,
+          requests,
+          status: 'in_progress',
+          results: [],
+          deleted: false,
+          createdAt: new Date().toISOString(),
+        };
+        batches.push(batch);
+        const lost = state.loseBatchResponse;
+        state.loseBatchResponse = null;
+        if (lost === 'reset') return req.socket.destroy();
+        if (lost !== null) return fail(Number(lost));
+        return reply200(batchObject(batch));
+      }
+      if (path === '/v1/messages/batches' && req.method === 'GET') {
+        const data = batches
+          .filter((b) => !b.deleted)
+          .map(batchObject)
+          .reverse();
+        return reply200({ data, has_more: false, first_id: data[0]?.id ?? null, last_id: data.at(-1)?.id ?? null });
+      }
+      const [, batchId, action] = /^\/v1\/messages\/batches\/([^/]+)(?:\/(results|cancel))?$/.exec(path) ?? [];
+      if (batchId) {
+        const batch = batches.find((b) => b.id === batchId && !b.deleted);
+        if (!batch) return fail(404);
+        if (action === 'results') {
+          res.writeHead(200, { 'content-type': 'application/x-jsonl' });
+          return res.end(batch.results.map((r) => JSON.stringify(r)).join('\n'));
+        }
+        if (action === 'cancel') batch.status = 'canceling';
+        if (req.method === 'DELETE') {
+          batch.deleted = true;
+          return reply200({ id: batch.id, type: 'message_batch_deleted' });
+        }
+        return reply200(batchObject(batch));
       }
       if (req.method !== 'POST' || path !== '/v1/messages' || body.stream !== true) return fail(404);
 
@@ -103,18 +198,29 @@ export async function fakeAnthropic(defaultPort = 0) {
     });
   });
   await new Promise<void>((resolve) => server.listen(defaultPort, '127.0.0.1', resolve));
+  origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 
   return {
-    url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    url: origin,
     seen,
     queue,
     state,
+    batches,
+    /** Ends every running batch; the responder answers each request unless told otherwise. */
+    finishBatches(outcome: (params: MessageBody) => BatchOutcome = state.responder) {
+      for (const batch of batches.filter((b) => b.status !== 'ended')) {
+        batch.results = batch.requests.map((r) => ({ custom_id: r.custom_id, result: result(r.params, outcome(r.params)) }));
+        batch.status = 'ended';
+      }
+    },
     calls: () => seen.filter((r) => r.path === '/v1/messages'),
     reset() {
       seen.length = 0;
       queue.length = 0;
+      batches.length = 0;
       state.responder = () => ({ text: 'OK' });
       state.goodKey = null;
+      state.loseBatchResponse = null;
     },
     close() {
       for (const res of hanging) res.destroy();

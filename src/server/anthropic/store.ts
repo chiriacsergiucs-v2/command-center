@@ -87,6 +87,16 @@ export const monthlyLimitUsd = (db: Db): number | null => limit(db, 'monthly_spe
 export const tokenCap = (db: Db): number | null => limit(db, 'per_execution_token_cap', DEFAULT_TOKEN_CAP);
 export const defaultModel = (db: Db): string => getSetting(db, 'default_model') ?? DEFAULT_MODEL;
 
+export const BACKGROUND_MODEL = 'claude-sonnet-5-6';
+/** Used by every AiProvider call; executions keep their own model. */
+export const backgroundModel = (db: Db): string => getSetting(db, 'background_model') ?? BACKGROUND_MODEL;
+/** Off by default: batch results can take up to 24 hours. */
+export const batchEnabled = (db: Db): boolean => getSetting(db, 'batch_background') === '1';
+
+/** Worst-case cost of batches submitted and not yet collected: money that may already be owed. */
+export const pendingBatchMicros = (db: Db): number =>
+  (db.prepare('SELECT COALESCE(SUM(reserved_usd_micros), 0) AS n FROM ai_batch_requests WHERE error_type IS NULL AND text IS NULL').get() as { n: number }).n;
+
 export function spentThisMonthMicros(db: Db): number {
   const month = `${new Date().toISOString().slice(0, 7)}-01`;
   return (db.prepare('SELECT COALESCE(SUM(cost_usd_micros), 0) AS spent FROM api_usage WHERE at >= ?').get(month) as { spent: number }).spent;
@@ -94,47 +104,71 @@ export function spentThisMonthMicros(db: Db): number {
 
 // ---------- prices (R-9.5): versioned by effective_from ----------
 
-export interface Price {
-  model: string;
-  effectiveFrom: string;
+export interface Rates {
   inputUsd: number;
   outputUsd: number;
   cacheReadUsd: number;
   cacheWriteUsd: number;
 }
+export interface Price extends Rates {
+  model: string;
+  effectiveFrom: string;
+  /** Rates of a request whose whole prompt is over `overTokens`. */
+  long?: (Rates & { overTokens: number }) | null;
+}
 
 /** USD per million tokens: input, output, cache read. Cache write is 1.25 x input. */
 const SEED: [string, number, number, number][] = [
   ['claude-opus-5-6', 4, 20, 0.2],
-  ['claude-opus-5-5', 4, 20, 0.4],
+  ['claude-opus-5-5', 4, 20, 0.2],
   ['claude-sonnet-5-6', 2, 10, 0.1],
   ['claude-haiku-5-5', 0.1, 0.5, 0.01],
   ['claude-fable-5-2', 8, 40, 0.2],
 ];
 const micros = (usd: number) => Math.round(usd * 1_000_000);
+const LONG_TIERS: Record<string, Price['long']> = {
+  'claude-haiku-5-5': { overTokens: 100_000, inputUsd: 0.5, outputUsd: 2.5, cacheReadUsd: 0.05, cacheWriteUsd: 0.625 },
+};
 
 export function insertPrice(db: Db, p: Price): void {
+  const l = p.long;
   db.prepare(
-    `INSERT OR REPLACE INTO price_table (model, effective_from, input_per_mtok_usd_micros, output_per_mtok_usd_micros, cache_read_per_mtok_usd_micros, cache_write_per_mtok_usd_micros)
-     VALUES (?,?,?,?,?,?)`,
-  ).run(p.model, p.effectiveFrom, micros(p.inputUsd), micros(p.outputUsd), micros(p.cacheReadUsd), micros(p.cacheWriteUsd));
+    `INSERT OR REPLACE INTO price_table (model, effective_from, input_per_mtok_usd_micros, output_per_mtok_usd_micros, cache_read_per_mtok_usd_micros, cache_write_per_mtok_usd_micros,
+       long_prompt_over_tokens, long_input_per_mtok_usd_micros, long_output_per_mtok_usd_micros, long_cache_read_per_mtok_usd_micros, long_cache_write_per_mtok_usd_micros)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+  ).run(
+    p.model,
+    p.effectiveFrom,
+    micros(p.inputUsd),
+    micros(p.outputUsd),
+    micros(p.cacheReadUsd),
+    micros(p.cacheWriteUsd),
+    ...(l ? [l.overTokens, micros(l.inputUsd), micros(l.outputUsd), micros(l.cacheReadUsd), micros(l.cacheWriteUsd)] : [null, null, null, null, null]),
+  );
 }
 
 /** The price in force for each model. Seeds are restored if the table was emptied. */
 export function prices(db: Db): Price[] {
   if (!db.prepare('SELECT 1 FROM price_table LIMIT 1').get()) {
     for (const [model, inputUsd, outputUsd, cacheReadUsd] of SEED) {
-      insertPrice(db, { model, effectiveFrom: '1970-01-01T00:00:00.000Z', inputUsd, outputUsd, cacheReadUsd, cacheWriteUsd: inputUsd * 1.25 });
+      const long = LONG_TIERS[model];
+      insertPrice(db, { model, effectiveFrom: '1970-01-01T00:00:00.000Z', inputUsd, outputUsd, cacheReadUsd, cacheWriteUsd: inputUsd * 1.25, long });
     }
   }
-  return db
+  const rows = db
     .prepare(
       `SELECT model, effective_from AS effectiveFrom, input_per_mtok_usd_micros / 1e6 AS inputUsd, output_per_mtok_usd_micros / 1e6 AS outputUsd,
-       cache_read_per_mtok_usd_micros / 1e6 AS cacheReadUsd, cache_write_per_mtok_usd_micros / 1e6 AS cacheWriteUsd
+       cache_read_per_mtok_usd_micros / 1e6 AS cacheReadUsd, cache_write_per_mtok_usd_micros / 1e6 AS cacheWriteUsd,
+       long_prompt_over_tokens AS overTokens, long_input_per_mtok_usd_micros / 1e6 AS longInput, long_output_per_mtok_usd_micros / 1e6 AS longOutput,
+       long_cache_read_per_mtok_usd_micros / 1e6 AS longRead, long_cache_write_per_mtok_usd_micros / 1e6 AS longWrite
      FROM price_table p WHERE effective_from = (SELECT MAX(effective_from) FROM price_table q WHERE q.model = p.model AND q.effective_from <= ?)
      ORDER BY model`,
     )
-    .all(now()) as Price[];
+    .all(now()) as (Price & { overTokens: number | null; longInput: number; longOutput: number; longRead: number; longWrite: number })[];
+  return rows.map(({ overTokens, longInput, longOutput, longRead, longWrite, ...p }) => ({
+    ...p,
+    long: overTokens === null ? null : { overTokens, inputUsd: longInput, outputUsd: longOutput, cacheReadUsd: longRead, cacheWriteUsd: longWrite },
+  }));
 }
 
 /** A model without a price is charged at the dearest one, so it cannot slip under the limit. */
@@ -150,6 +184,13 @@ export interface Usage {
   cacheWrite: number;
 }
 
-/** USD per million tokens times tokens is micro-USD. */
-export const costMicros = (p: Price, u: Usage): number =>
-  Math.round(u.input * p.inputUsd + u.output * p.outputUsd + u.cacheRead * p.cacheReadUsd + u.cacheWrite * p.cacheWriteUsd);
+export const ratesFor = (p: Price, promptTokens: number): Rates => (p.long && promptTokens > p.long.overTokens ? p.long : p);
+
+/** Batch requests are billed at half price. */
+export const BATCH_FACTOR = 0.5;
+
+/** USD per million tokens times tokens is micro-USD. The prompt length, cached parts included, picks the tier. */
+export function costMicros(p: Price, u: Usage, factor = 1): number {
+  const r = ratesFor(p, u.input + u.cacheRead + u.cacheWrite);
+  return Math.round((u.input * r.inputUsd + u.output * r.outputUsd + u.cacheRead * r.cacheReadUsd + u.cacheWrite * r.cacheWriteUsd) * factor);
+}

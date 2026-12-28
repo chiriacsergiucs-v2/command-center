@@ -242,17 +242,22 @@ export async function preprocess(db: Db, ai: AiProvider, input: PreprocessInput)
           );
         } else {
           const task = step.kind === 'remove_redundant' ? 'Remove redundant instructions from this prompt' : 'Improve the structure of this prompt';
-          const answer = clean(
-            await ai.generateText({
-              ...request,
-              // biome-ignore lint/suspicious/noControlCharactersInRegex: NUL delimits internal placeholders precisely because prompt text does not contain it
-              data: guard.masked.replace(/\u0000(\d+)\u0000/g, '[[KEEP_$1]]'),
-              instructions: `${task} without changing its meaning. Keep every [[KEEP_n]] marker and {{placeholder}} exactly once. Return only the prompt.`,
-            }),
-          );
-          const restored = answer.replace(/\[\[KEEP_(\d+)\]\]/g, (_m, n: string) => sentinel(Number(n)));
-          const intact = Array.from({ length: guard.count }, (_, i) => restored.split(sentinel(i)).length === 2).every(Boolean);
-          if (!restored.trim() || !intact) {
+          const restore = (raw: string) => {
+            const restored = clean(raw).replace(/\[\[KEEP_(\d+)\]\]/g, (_m, n: string) => sentinel(Number(n)));
+            const intact = Array.from({ length: guard.count }, (_, i) => restored.split(sentinel(i)).length === 2).every(Boolean);
+            return restored.trim() && intact ? restored : null;
+          };
+          const answer = await ai.generateText({
+            ...request,
+            // biome-ignore lint/suspicious/noControlCharactersInRegex: NUL delimits internal placeholders precisely because prompt text does not contain it
+            data: guard.masked.replace(/\u0000(\d+)\u0000/g, '[[KEEP_$1]]'),
+            instructions: `${task} without changing its meaning. Keep every [[KEEP_n]] marker and {{placeholder}} exactly once. Return only the prompt.`,
+            check: (raw) => {
+              if (restore(String(raw)) === null) throw new Error('Protected text changed');
+            },
+          });
+          const restored = restore(answer);
+          if (restored === null) {
             status = 'failed';
             reason = 'The AI result changed protected text and was discarded';
           } else text = guard.restore(restored);

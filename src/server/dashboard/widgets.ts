@@ -277,11 +277,21 @@ export function widgetData(db: Db, userId: string, kind: WidgetKind, config: Wid
       const cap = monthlyLimitUsd(db);
       const list = db
         .prepare(
-          `SELECT u.id, u.purpose, u.model, u.at, u.cost_usd_micros AS cost, s.id AS sessionId, e.prompt_id AS promptId
+          `SELECT u.id, u.purpose, u.model, u.at, u.cost_usd_micros AS cost, u.cached, u.batch, s.id AS sessionId, e.prompt_id AS promptId
          FROM api_usage u LEFT JOIN executions e ON e.id = u.execution_id LEFT JOIN sessions s ON s.id = e.session_id AND s.deleted_at IS NULL
          ORDER BY u.at DESC LIMIT ?`,
         )
-        .all(rows) as { id: string; purpose: string; model: string; at: string; cost: number; sessionId: string | null; promptId: string | null }[];
+        .all(rows) as {
+        id: string;
+        purpose: string;
+        model: string;
+        at: string;
+        cost: number;
+        cached: number;
+        batch: number;
+        sessionId: string | null;
+        promptId: string | null;
+      }[];
       return {
         fullHref: '/settings',
         empty: 'No model calls recorded.',
@@ -289,7 +299,7 @@ export function widgetData(db: Db, userId: string, kind: WidgetKind, config: Wid
         entries: list.map((u) => ({
           id: u.id,
           title: `${u.purpose.replace(/_/g, ' ')} · ${u.model}`,
-          detail: `$${(u.cost / 1e6).toFixed(4)}`,
+          detail: `$${(u.cost / 1e6).toFixed(4)}${u.cached ? ' (cached)' : u.batch ? ' (batch)' : ''}`,
           at: u.at,
           href: u.sessionId ? `/sessions/${u.sessionId}` : u.promptId ? `/prompts/${u.promptId}` : '/settings',
         })),

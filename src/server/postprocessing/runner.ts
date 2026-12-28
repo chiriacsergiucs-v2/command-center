@@ -1,9 +1,10 @@
 import { z } from 'zod';
 import { type Action, entityKinds } from '../../shared/rules.js';
 import type { AiProvider } from '../ai.js';
+import { cacheEpoch } from '../anthropic/cache.js';
 import { type Db, newId, now } from '../db.js';
 import { AppError, notFound } from '../errors.js';
-import { enqueue, type Job, type JobHandler, PermanentError } from '../jobs.js';
+import { Deferred, enqueue, type Job, type JobHandler, PermanentError } from '../jobs.js';
 import {
   type ActionEnv,
   type Apply,
@@ -98,7 +99,7 @@ export function postSteps(db: Db, pipelineId: string): PostStep[] {
 // ---------- queueing ----------
 
 /** Reserves the pipeline_runs row and queues its job. Returns the run id, or null if it already exists. */
-function queueRun(db: Db, pipelineId: string, session: { id: string; revision: number }, runNo: number, cause?: Job): string | null {
+function queueRun(db: Db, pipelineId: string, session: { id: string; revision: number }, runNo: number, cause?: Job, freshSince?: string): string | null {
   return db.transaction(() => {
     const runId = newId();
     const executionId = (db.prepare('SELECT id FROM executions WHERE session_id = ?').get(session.id) as { id: string } | undefined)?.id ?? null;
@@ -111,7 +112,7 @@ function queueRun(db: Db, pipelineId: string, session: { id: string; revision: n
     const jobId = enqueue(
       db,
       'run_pipeline',
-      { runId },
+      { runId, freshSince },
       {
         chain: cause,
         lineageKey: `pipeline:${pipelineId}:${session.id}:${session.revision}`,
@@ -143,7 +144,8 @@ export function runManually(db: Db, pipelineId: string, sessionId: string): stri
     const { n } = db
       .prepare('SELECT COALESCE(MAX(run_no), 0) + 1 AS n FROM pipeline_runs WHERE pipeline_id = ? AND session_id = ? AND session_revision = ?')
       .get(pipelineId, sessionId, session.revision) as { n: number };
-    return queueRun(db, pipelineId, session, n)!;
+    // A manual run asks the model again.
+    return queueRun(db, pipelineId, session, n, undefined, now())!;
   })();
 }
 
@@ -267,11 +269,15 @@ async function plan(ctx: Context, step: PostStep): Promise<Planned> {
         )
         .get(session.id) as { previous: string | null; current: string | null } | undefined;
       if (!pair) throw new Skip('no earlier execution to compare with');
+      // The earlier output belongs to the earlier execution's session too.
+      const earlier = env.db
+        .prepare('SELECT p.session_id AS id FROM executions e JOIN executions p ON p.id = e.parent_execution_id WHERE e.session_id = ?')
+        .get(session.id) as { id: string | null } | undefined;
       const text = await askJson(
         env.db,
         env.ai,
         request(
-          env,
+          { ...env, calls: { ...env.calls, sources: earlier?.id ? [session.id, earlier.id] : undefined } },
           c.instructions || 'Compare the previous and the current output and describe what changed and which is better.',
           JSON.stringify(pair),
           'postprocess',
@@ -300,7 +306,7 @@ async function plan(ctx: Context, step: PostStep): Promise<Planned> {
 }
 
 async function run(db: Db, ai: AiProvider, job: Job): Promise<void> {
-  const { runId } = z.object({ runId: z.string() }).parse(job.payload);
+  const { runId, freshSince } = z.object({ runId: z.string(), freshSince: z.string().optional() }).parse(job.payload);
   const row = db.prepare('SELECT pipeline_id, session_id, session_revision, execution_id, status FROM pipeline_runs WHERE id = ?').get(runId) as
     | { pipeline_id: string; session_id: string; session_revision: number; execution_id: string | null; status: string }
     | undefined;
@@ -309,7 +315,9 @@ async function run(db: Db, ai: AiProvider, job: Job): Promise<void> {
   if (!session) return finish(db, runId, 'skipped', 'session no longer exists');
   if (session.revision !== row.session_revision) return finish(db, runId, 'skipped', 'superseded by a newer session revision');
   db.prepare("UPDATE pipeline_runs SET status = 'running', error = NULL, started_at = ? WHERE id = ?").run(now(), runId);
+  const calls = { batchJob: job.id, freshSince, epoch: cacheEpoch(db), sources: [row.session_id] };
   try {
+    let deferred: Deferred | undefined;
     const planned: { apply: Planned; env: ActionEnv }[] = [];
     const reasons: string[] = [];
     const outcome: Outcome = { incomplete: 0, refused: false };
@@ -324,14 +332,18 @@ async function run(db: Db, ai: AiProvider, job: Job): Promise<void> {
         actor: `pipeline_run:${runId}`,
         pipelineId: `${row.pipeline_id}:${step.id}`,
         executionId: row.execution_id ?? undefined,
+        calls,
       };
       try {
         planned.push({ apply: await plan({ env, job, runId, stepId: step.id, outcome }, step), env });
       } catch (e) {
-        if (!(e instanceof Skip)) throw e;
-        reasons.push(e.message);
+        // The other steps still submit their batches, so they wait side by side.
+        if (e instanceof Deferred) deferred = e;
+        else if (e instanceof Skip) reasons.push(e.message);
+        else throw e;
       }
     }
+    if (deferred) throw deferred;
     db.transaction(() => {
       const current = db.prepare('SELECT current_revision AS r FROM sessions WHERE id = ? AND deleted_at IS NULL').get(row.session_id) as
         | { r: number }
@@ -342,6 +354,10 @@ async function run(db: Db, ai: AiProvider, job: Job): Promise<void> {
       finish(db, runId, outcome.refused ? 'failed' : reasons.length ? 'skipped' : 'succeeded', [...new Set(reasons)].join('; ') || null);
     })();
   } catch (e) {
+    if (e instanceof Deferred) {
+      db.prepare("UPDATE pipeline_runs SET status = 'queued', error = ? WHERE id = ?").run(e.message, runId);
+      throw e;
+    }
     const message = e instanceof Error ? e.message : String(e);
     finish(db, runId, 'failed', message.slice(0, 2000));
     if ((e instanceof AppError && e.status !== 502) || e instanceof z.ZodError) throw new PermanentError(message);

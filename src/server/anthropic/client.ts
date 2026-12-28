@@ -2,7 +2,20 @@ import Anthropic from '@anthropic-ai/sdk';
 import { AiBlocked, type AiRequest } from '../ai.js';
 import { type Db, newId, now, sha256 } from '../db.js';
 import { AppError } from '../errors.js';
-import { costMicros, getSetting, monthlyLimitUsd, priceFor, prices, readApiKey, setSetting, spentThisMonthMicros, tokenCap, type Usage } from './store.js';
+import {
+  costMicros,
+  getSetting,
+  monthlyLimitUsd,
+  pendingBatchMicros,
+  priceFor,
+  prices,
+  ratesFor,
+  readApiKey,
+  setSetting,
+  spentThisMonthMicros,
+  tokenCap,
+  type Usage,
+} from './store.js';
 
 export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 export type Thinking = 'default' | 'adaptive' | 'summarized';
@@ -18,6 +31,8 @@ export interface ModelCall {
   temperature?: number;
   schema?: Record<string, unknown>;
   executionId?: string;
+  /** Write the prompt to the 5-minute prompt cache, for a follow-up turn to read. */
+  cache?: boolean;
   signal?: AbortSignal;
   onText?: (delta: string) => void;
   onThinking?: (delta: string) => void;
@@ -42,7 +57,7 @@ export class CallFailed extends AppError {
   }
 }
 
-function client(apiKey: string, options: { maxRetries?: number; timeout?: number } = {}): Anthropic {
+export function client(apiKey: string, options: { maxRetries?: number; timeout?: number } = {}): Anthropic {
   // authToken is nulled so that only the key stored in the app is ever sent.
   return new Anthropic({ apiKey, authToken: null, baseURL: process.env.ANTHROPIC_BASE_URL || undefined, maxRetries: 3, ...options });
 }
@@ -147,7 +162,7 @@ const estimateTokens = (call: Pick<ModelCall, 'system' | 'messages' | 'schema'>)
   );
 
 /** Throws AiBlocked when the call must not be made; returns the output budget that fits. */
-export function preflight(db: Db, call: Pick<ModelCall, 'model' | 'system' | 'messages' | 'schema' | 'maxTokens'>) {
+export function preflight(db: Db, call: Pick<ModelCall, 'model' | 'system' | 'messages' | 'schema' | 'maxTokens' | 'cache'>, factor = 1) {
   const { key, error } = readApiKey(db);
   if (!key) throw new AiBlocked(error ?? 'API key required', 409);
   const input = estimateTokens(call);
@@ -157,23 +172,82 @@ export function preflight(db: Db, call: Pick<ModelCall, 'model' | 'system' | 'me
     if (input >= cap) throw new AiBlocked(`Input of about ${input} tokens exceeds the per-execution token cap of ${cap}`);
     maxTokens = Math.min(maxTokens, cap - input);
   }
-  const price = priceFor(db, call.model);
-  const inputCost = costMicros(price, { input, output: 0, cacheRead: 0, cacheWrite: 0 });
+  // The estimate can be low, so a long-prompt tier is reserved from half its threshold.
+  const rates = ratesFor(priceFor(db, call.model), input * 2);
+  // A cache write costs more than plain input, and the worst case is that all of it is written.
+  const inputRate = call.cache ? Math.max(rates.inputUsd, rates.cacheWriteUsd) : rates.inputUsd;
+  const inputCost = Math.round(input * inputRate * factor);
+  const outputRate = rates.outputUsd * factor;
   maxTokens = Math.max(1, maxTokens);
   const limit = monthlyLimitUsd(db);
   if (limit !== null) {
-    const left = limit * 1e6 - spentThisMonthMicros(db) - (reserved.get(db) ?? 0);
+    const left = limit * 1e6 - spentThisMonthMicros(db) - (reserved.get(db) ?? 0) - pendingBatchMicros(db);
     if (left <= 0 || inputCost > left) throw new AiBlocked('Monthly spend limit reached');
     // The output budget shrinks to what is still affordable, so the worst case stays inside the limit.
-    const perMillion = costMicros(price, { input: 0, output: 1_000_000, cacheRead: 0, cacheWrite: 0 });
-    const affordable = perMillion > 0 ? Math.floor(((left - inputCost) * 1_000_000) / perMillion) : maxTokens;
+    const affordable = outputRate > 0 ? Math.floor((left - inputCost) / outputRate) : maxTokens;
     if (affordable < Math.min(maxTokens, MIN_OUTPUT_TOKENS)) throw new AiBlocked('Monthly spend limit reached');
     maxTokens = Math.min(maxTokens, affordable);
   }
-  return { key, maxTokens, price, input };
+  const worstCase = (output: number) => inputCost + Math.round(output * outputRate);
+  return { key, maxTokens, worstCase };
 }
 
-function describe(e: unknown): { status: 422 | 502; message: string } {
+/** The request body, shared by streamed and batched calls. */
+export function messageParams(db: Db, call: ModelCall, maxTokens: number): Anthropic.MessageCreateParamsNonStreaming {
+  const model = capabilities(db, call.model);
+  const output: Anthropic.OutputConfig = {};
+  if (call.effort && model.effort) output.effort = call.effort;
+  if (call.schema) output.format = { type: 'json_schema', schema: call.schema };
+  return {
+    model: call.model,
+    max_tokens: model.maxTokens ? Math.min(maxTokens, model.maxTokens) : maxTokens,
+    messages: call.messages,
+    ...(call.system ? { system: call.system } : {}),
+    ...(call.cache ? { cache_control: { type: 'ephemeral' as const } } : {}),
+    ...(Object.keys(output).length ? { output_config: output } : {}),
+    ...(call.thinking && call.thinking !== 'default' && model.adaptiveThinking
+      ? { thinking: { type: 'adaptive' as const, ...(call.thinking === 'summarized' ? { display: 'summarized' as const } : {}) } }
+      : {}),
+    ...(call.temperature !== undefined && acceptsTemperature(call.model) ? { temperature: call.temperature } : {}),
+  };
+}
+
+export const textOf = (message: Anthropic.Message): string => message.content.map((b) => (b.type === 'text' ? b.text : '')).join('');
+
+export const usageOf = (u: Anthropic.Usage): Usage => ({
+  input: u.input_tokens ?? 0,
+  output: u.output_tokens ?? 0,
+  cacheRead: u.cache_read_input_tokens ?? 0,
+  cacheWrite: u.cache_creation_input_tokens ?? 0,
+});
+
+export function recordUsage(
+  db: Db,
+  call: { purpose: ModelCall['purpose']; model: string; executionId?: string },
+  usage: Usage,
+  costUsdMicros: number,
+  how: { cached?: boolean; batch?: boolean } = {},
+): void {
+  db.prepare(
+    `INSERT INTO api_usage (id, at, purpose, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd_micros, execution_id, cached, batch)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+  ).run(
+    newId(),
+    now(),
+    call.purpose,
+    call.model,
+    usage.input,
+    usage.output,
+    usage.cacheRead,
+    usage.cacheWrite,
+    costUsdMicros,
+    call.executionId ?? null,
+    how.cached ? 1 : 0,
+    how.batch ? 1 : 0,
+  );
+}
+
+export function describe(e: unknown): { status: 422 | 502; message: string } {
   if (e instanceof Anthropic.APIConnectionError) return { status: 502, message: 'Anthropic API unreachable' };
   if (e instanceof Anthropic.AuthenticationError) return { status: 422, message: 'Anthropic rejected the API key' };
   if (e instanceof Anthropic.APIError) {
@@ -187,22 +261,9 @@ function describe(e: unknown): { status: 422 | 502; message: string } {
 
 /** Every Messages API call goes through here: budget check, streaming, usage record. */
 export async function callModel(db: Db, call: ModelCall): Promise<ModelResult> {
-  const { key, maxTokens, price, input } = preflight(db, call);
-  const model = capabilities(db, call.model);
-  const output: Anthropic.OutputConfig = {};
-  if (call.effort && model.effort) output.effort = call.effort;
-  if (call.schema) output.format = { type: 'json_schema', schema: call.schema };
-  const params: Anthropic.MessageCreateParamsNonStreaming = {
-    model: call.model,
-    max_tokens: model.maxTokens ? Math.min(maxTokens, model.maxTokens) : maxTokens,
-    messages: call.messages,
-    ...(call.system ? { system: call.system } : {}),
-    ...(Object.keys(output).length ? { output_config: output } : {}),
-    ...(call.thinking && call.thinking !== 'default' && model.adaptiveThinking
-      ? { thinking: { type: 'adaptive' as const, ...(call.thinking === 'summarized' ? { display: 'summarized' as const } : {}) } }
-      : {}),
-    ...(call.temperature !== undefined && acceptsTemperature(call.model) ? { temperature: call.temperature } : {}),
-  };
+  const { key, maxTokens, worstCase: worstCaseOf } = preflight(db, call);
+  const price = priceFor(db, call.model);
+  const params = messageParams(db, call, maxTokens);
 
   const usage: Usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
   let streamed = 0;
@@ -219,7 +280,7 @@ export async function callModel(db: Db, call: ModelCall): Promise<ModelResult> {
     usage.cacheWrite = u.cache_creation_input_tokens ?? usage.cacheWrite;
   };
   // No await since preflight, so a concurrent call sees this reservation.
-  const worstCase = costMicros(price, { input, output: params.max_tokens, cacheRead: 0, cacheWrite: 0 });
+  const worstCase = worstCaseOf(params.max_tokens);
   reserved.set(db, (reserved.get(db) ?? 0) + worstCase);
   let done = false;
   try {
@@ -237,7 +298,7 @@ export async function callModel(db: Db, call: ModelCall): Promise<ModelResult> {
     const message = await stream.finalMessage();
     take(message.usage);
     done = true;
-    const text = message.content.map((b) => (b.type === 'text' ? b.text : '')).join('');
+    const text = textOf(message);
     cost = costMicros(price, usage);
     return { message, text, usage, costUsdMicros: cost };
   } catch (e) {
@@ -249,9 +310,6 @@ export async function callModel(db: Db, call: ModelCall): Promise<ModelResult> {
   } finally {
     reserved.set(db, (reserved.get(db) ?? 0) - worstCase);
     if (!done) cost = costMicros(price, usage);
-    db.prepare(
-      `INSERT INTO api_usage (id, at, purpose, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd_micros, execution_id)
-       VALUES (?,?,?,?,?,?,?,?,?,?)`,
-    ).run(newId(), now(), call.purpose, call.model, usage.input, usage.output, usage.cacheRead, usage.cacheWrite, cost, call.executionId ?? null);
+    recordUsage(db, call, usage, cost);
   }
 }

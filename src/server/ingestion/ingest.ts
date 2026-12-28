@@ -1,4 +1,5 @@
 import { canonicalJson, type ParsedSessionExport, sessionExportSchema } from '../../shared/session-export.js';
+import { purgeAiCache } from '../anthropic/cache.js';
 import { audit } from '../audit.js';
 import { type Db, newId, now, sha256 } from '../db.js';
 import { AppError } from '../errors.js';
@@ -229,6 +230,7 @@ function apply(db: Db, data: ParsedSessionExport, requestHash: string, actor: In
   }
   if (removed.length > 0) {
     detachSources(db, removed, null);
+    purgeAiCache(db, [sessionId]);
     db.prepare('DELETE FROM messages WHERE id IN (SELECT value FROM json_each(?))').run(JSON.stringify(removed));
   }
   removeMessageDocs(db, [...removed, ...changedIds]);
