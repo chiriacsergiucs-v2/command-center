@@ -8,6 +8,7 @@ interface Token {
   label: string;
   source: string;
   source_label: string;
+  can_write_items: boolean;
   created_at: string;
   revoked_at: string | null;
   last_used_at: string | null;
@@ -79,7 +80,9 @@ function TokenRow({ token, onRevoked }: { token: Token; onRevoked: () => void })
       <div>
         <strong>{token.label}</strong> <span className="chip">{token.revoked_at ? 'revoked' : 'active'}</span>
         <div className="muted">
-          source {token.source} · created {formatTime(token.created_at)} · last used {token.last_used_at ? formatTime(token.last_used_at) : 'never'}
+          source {token.source}
+          {token.can_write_items && ' · may write items'} · created {formatTime(token.created_at)} · last used{' '}
+          {token.last_used_at ? formatTime(token.last_used_at) : 'never'}
           {token.revoked_at && ` · revoked ${formatTime(token.revoked_at)}`}
         </div>
       </div>
@@ -127,6 +130,7 @@ export function Tokens() {
       const result = await api<Created>('/tokens', 'POST', {
         label: value('label'),
         source: { slug: value('slug'), label: value('sourceLabel') || undefined },
+        can_write_items: form.get('items') === 'on',
       });
       setCreated(result);
       formElement.reset();
@@ -162,6 +166,9 @@ export function Tokens() {
         <label>
           Source name (optional)
           <input name="sourceLabel" maxLength={200} />
+        </label>
+        <label>
+          <input type="checkbox" name="items" /> Allow writing items
         </label>
         <button type="submit" disabled={busy}>
           {busy ? 'Creating…' : 'Create token'}

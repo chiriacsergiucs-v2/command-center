@@ -1,0 +1,113 @@
+import { type FormEvent, useEffect, useState } from 'react';
+import { type PublishField, publishFieldTypes } from '../../../shared/publish';
+import { api } from '../../api';
+import { ErrorNotice, errorText, Skeleton, useLoad } from '../sessions/shared';
+
+type Row = PublishField & { row: number };
+let nextRow = 0;
+const withRow = (field: PublishField): Row => ({ ...field, row: nextRow++ });
+
+export function PublishFields() {
+  const { data, error, reload } = useLoad<{ version: string; fields: PublishField[] }>('/publish-fields');
+  const [rows, setRows] = useState<Row[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const [saveError, setSaveError] = useState('');
+
+  useEffect(() => {
+    if (data) setRows(data.fields.map(withRow));
+  }, [data]);
+
+  const change = (row: number, patch: Partial<PublishField>) => {
+    setMessage('');
+    setRows((list) => list?.map((f) => (f.row === row ? { ...f, ...patch } : f)) ?? null);
+  };
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    if (!rows) return;
+    setBusy(true);
+    setMessage('');
+    setSaveError('');
+    try {
+      await api('/publish-fields', 'PUT', { fields: rows.map(({ row: _row, ...field }) => field) });
+      setMessage('Saved.');
+    } catch (e) {
+      setSaveError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="stack" aria-labelledby="publish-fields-heading">
+      <h2 id="publish-fields-heading">Publish fields</h2>
+      <p className="muted">What a client has to fill in when it publishes a session.</p>
+      {error && <ErrorNotice message={error} onRetry={reload} />}
+      {!rows && !error && <Skeleton rows={3} />}
+      {rows && (
+        <form className="stack" onSubmit={(e) => void save(e)}>
+          <ul className="plain-list">
+            {rows.map((f, i) => (
+              <li key={f.row} className="card stack" aria-label={`Field ${i + 1}`}>
+                <div className="toolbar">
+                  <label>
+                    Key
+                    <input
+                      value={f.key}
+                      required
+                      maxLength={60}
+                      pattern="[a-z][a-z0-9_]*"
+                      autoCapitalize="none"
+                      onChange={(e) => change(f.row, { key: e.target.value })}
+                    />
+                  </label>
+                  <label>
+                    Field label
+                    <input value={f.label} required maxLength={100} onChange={(e) => change(f.row, { label: e.target.value })} />
+                  </label>
+                  <label>
+                    Type
+                    <select value={f.type} onChange={(e) => change(f.row, { type: e.target.value as PublishField['type'] })}>
+                      {publishFieldTypes.map((t) => (
+                        <option key={t}>{t}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    <input type="checkbox" checked={f.required} onChange={(e) => change(f.row, { required: e.target.checked })} /> Required
+                  </label>
+                </div>
+                <label>
+                  Description
+                  <input value={f.description} maxLength={500} onChange={(e) => change(f.row, { description: e.target.value })} />
+                </label>
+                <div>
+                  <button type="button" aria-label={`Remove field ${f.label || i + 1}`} onClick={() => setRows(rows.filter((x) => x.row !== f.row))}>
+                    Remove
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+          <div className="notice">
+            <button
+              type="button"
+              disabled={rows.length >= 40}
+              onClick={() => setRows([...rows, withRow({ key: '', label: '', type: 'text', required: false, description: '' })])}
+            >
+              Add field
+            </button>
+            <button type="submit" disabled={busy}>
+              {busy ? 'Saving…' : 'Save fields'}
+            </button>
+            <span role="status" className="muted">
+              {message}
+            </span>
+          </div>
+          {saveError && <ErrorNotice message={saveError} />}
+        </form>
+      )}
+    </section>
+  );
+}

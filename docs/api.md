@@ -1,7 +1,7 @@
 # HTTP API (other than ingestion)
 
-The token-authenticated ingestion endpoint is in [openapi.yaml](openapi.yaml). Everything here is
-used by the web app. Request schemas live in `src/shared/*.ts` and next to each route.
+The token-authenticated endpoints (`/api/v1/...`: ingestion, publishing, item writing) are in
+[openapi.yaml](openapi.yaml). Everything here is used by the web app. Request schemas live in `src/shared/*.ts` and next to each route.
 
 > **Re-check:** dashboard/insights routes and settings features were being added while this was
 > written. Compare with `src/server/index.ts` and `src/server/auth.ts` before relying on this list.
@@ -41,7 +41,7 @@ curl -b jar -H 'x-csrf-token: <csrfToken>' -H 'content-type: application/json' \
 |---|---|
 | `GET /api/sessions` | query: `q, source, project, repo, workspace, tag, status, from, to, page, page_size` (max 100) |
 | `GET /api/sessions/filters` | `{sources, projects, repos, workspaces, tags}` |
-| `GET /api/sessions/:id` | `{session, messages, revisions, items, rule_runs}` |
+| `GET /api/sessions/:id` | `{session, published, messages, revisions, items, rule_runs}` |
 | `PUT /api/sessions/:id/tags` | `{tags}`; tags added here survive new revisions from the source |
 | `GET /api/sessions/:id/messages/:messageId/versions` | `{versions: [{revision, content}]}`, older texts of a message |
 | `GET /api/sessions/ingest-events` | the latest 100 rejected or conflicting pushes |
@@ -49,11 +49,33 @@ curl -b jar -H 'x-csrf-token: <csrfToken>' -H 'content-type: application/json' \
 | `POST /api/sessions/bulk-tags` | `{ids (1-100), tags}`; adds tags |
 | `POST /api/sessions/bulk-delete` | `{ids (1-100)}` |
 | `GET /api/tokens` | never returns token values |
-| `POST /api/tokens` | `{label, source:{slug, label?}}`; the token is in this response only |
+| `POST /api/tokens` | `{label, source:{slug, label?}, can_write_items?}`; the token is in this response only; `can_write_items` (default false) cannot be changed later |
+| `GET` · `PUT /api/publish-fields` | `{version, fields}`; `PUT {fields: [{key, label, type: text\|list\|url\|number\|boolean, required?, description?}]}` replaces the list (max 40) |
 | `DELETE /api/tokens/:id` | revokes |
 | `POST /api/import` | one `session-export/v1` document; same results as ingestion, no source restriction |
 | `GET /api/jobs` | up to 200 failed or dead jobs with attempt history |
 | `POST /api/jobs/:id/retry` | 409 unless failed or dead |
+
+## Publishing and item writing with a token
+
+`Authorization: Bearer <token>`; no cookie or CSRF token. All token routes share 120 requests per
+minute per token.
+
+| Endpoint | Notes |
+|---|---|
+| `GET /api/v1/publish/fields` | `{version, fields}`, also as `ETag` |
+| `POST /api/v1/publish/sessions` | a `session-export/v1` document plus `fields_version` and `fields`; 409 if the version is missing or old, 422 with one `key: message` per bad field; nothing is stored on refusal |
+| `GET /api/v1/collections` | collections with field and status definitions; needs item writing |
+| `POST /api/v1/collections/:id/items` | `{title, data?, status?, session?}`; creates, or updates the item with the same dedupe key |
+| `PATCH /api/v1/collections/:id/items/:itemId` | `{data?, status?, session?}` |
+
+- A required list may be `[]` (none); leaving it out is an error. Unknown keys are refused.
+- Only the latest publish of a session is kept. It is in the data export (`session_published`) and is
+  removed with the session.
+- Values and statuses set by hand win: they are reported in `kept_manual` and recorded in the item
+  history. Token writes cannot clear a value or rename an item.
+- `session` is the `external_id` of a session of the token's source. Deleting that session removes the
+  link, but the item and the values written to it stay, as for items made by rules.
 
 ## Rules
 

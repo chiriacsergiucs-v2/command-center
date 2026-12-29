@@ -340,7 +340,9 @@ export function createItem(db: Db, collection: Collection, input: { title: strin
     db.prepare(
       'INSERT INTO items (id, collection_id, status_id, title, data_json, dedupe_key, reviewed, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)',
     ).run(id, collection.id, status, input.title, JSON.stringify(data), dedupeKey(collection, input.title, data), actor.startsWith('user:') ? 1 : 0, at, at);
-    addRevision(db, id, 1, { title: input.title, status: input.status ?? collection.statuses[0]?.key ?? null, data }, actor, 'created');
+    // `statusSet` tells a chosen status from the default one, so that a chosen one is protected as a hand edit.
+    const chosen = input.status ? { statusSet: true } : {};
+    addRevision(db, id, 1, { title: input.title, status: input.status ?? collection.statuses[0]?.key ?? null, data, ...chosen }, actor, 'created');
     reindex(db, id, input.title, data);
   })();
   return id;
@@ -445,7 +447,7 @@ export function upsertItem(
  * What the owner set by hand on this item or on items merged into it, taken from the revision
  * history, plus every list entry the item has ever held.
  */
-function handEdits(db: Db, itemId: string): { fields: Set<string>; status: boolean; listed: Map<string, Set<string>> } {
+function handEdits(db: Db, itemId: string, defaultStatus: string | null): { fields: Set<string>; status: boolean; listed: Map<string, Set<string>> } {
   const rows = db
     .prepare(
       `WITH RECURSIVE m(id) AS (SELECT ? UNION SELECT i.id FROM items i JOIN m ON i.merged_into_id = m.id)
@@ -455,14 +457,16 @@ function handEdits(db: Db, itemId: string): { fields: Set<string>; status: boole
   const out = { fields: new Set<string>(), status: false, listed: new Map<string, Set<string>>() };
   const previous = new Map<string, { data: Data; status?: string | null }>();
   for (const row of rows) {
-    const snapshot = JSON.parse(row.data_json) as { data: Data; status?: string | null; mergedFrom?: string };
+    const snapshot = JSON.parse(row.data_json) as { data: Data; status?: string | null; statusSet?: boolean; mergedFrom?: string };
     const before = previous.get(row.itemId);
     // A merge combines values that already have their own history.
     if (row.actor.startsWith('user:') && !snapshot.mergedFrom) {
       for (const key of new Set([...Object.keys(before?.data ?? {}), ...Object.keys(snapshot.data)])) {
         if (JSON.stringify(before?.data[key]) !== JSON.stringify(snapshot.data[key])) out.fields.add(key);
       }
-      if (before && snapshot.status !== undefined && before.status !== snapshot.status) out.status = true;
+      // At creation: chosen explicitly, or (older revisions have no flag) not the default.
+      const chosen = before ? before.status !== snapshot.status : snapshot.statusSet || snapshot.status !== defaultStatus;
+      if (snapshot.status !== undefined && chosen) out.status = true;
     }
     for (const [key, value] of Object.entries(snapshot.data)) {
       if (!Array.isArray(value)) continue;
@@ -491,7 +495,7 @@ export function updateFromFinding(db: Db, collection: Collection, itemId: string
   return db.transaction(() => {
     const before = JSON.parse(itemRow(db, itemId, collection.id).data_json) as Data;
     const incoming = clean(validateData(db, collection, data, false));
-    const hand = handEdits(db, itemId);
+    const hand = handEdits(db, itemId, collection.statuses[0]?.key ?? null);
     const withheld: Data = {};
     for (const field of collection.fields) {
       const next = incoming[field.key];
@@ -507,13 +511,20 @@ export function updateFromFinding(db: Db, collection: Collection, itemId: string
     const merged = combine(collection, before, incoming, true);
     const changed = Object.keys(merged).filter((k) => JSON.stringify(before[k]) !== JSON.stringify(merged[k]));
     const nextStatus = hand.status ? undefined : status;
+    const statusKept = hand.status && !!status && statusId(collection, status) !== itemRow(db, itemId).status_id;
     if (changed.length || nextStatus) {
       const patch = Object.fromEntries(changed.map((k) => [k, merged[k]]));
       updateItem(db, collection, itemId, { data: patch, status: nextStatus, ...(changed.length ? { reviewed: false } : {}) }, actor);
     }
     if (Object.keys(withheld).length) keepFinding(db, collection, itemId, withheld, actor);
     // `changed` lists only values that disagree with an earlier one: those are contradictions.
-    return { id: itemId, created: false, changed: [...changed.filter((k) => !isEmpty(before[k]) && !Array.isArray(before[k])), ...Object.keys(withheld)] };
+    return {
+      id: itemId,
+      created: false,
+      changed: [...changed.filter((k) => !isEmpty(before[k]) && !Array.isArray(before[k])), ...Object.keys(withheld)],
+      written: changed,
+      kept: [...Object.keys(withheld), ...(statusKept ? ['status'] : [])],
+    };
   })();
 }
 

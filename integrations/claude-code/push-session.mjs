@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const USAGE = `Usage: push-session.mjs [transcript.jsonl] [options]
   --session <id>   push the transcript with this session id
@@ -190,28 +191,29 @@ function batches(messages) {
   return out;
 }
 
-function client() {
+/** Sends one authenticated request to the app; the token never goes anywhere else. */
+function api(method, pathname, body, headers = {}) {
   const token = process.env.COMMAND_CENTER_TOKEN;
   if (!token) throw new Fail('Set COMMAND_CENTER_TOKEN (create one in Settings, API tokens).');
-  const url = new URL(`${(process.env.COMMAND_CENTER_URL || 'http://localhost:3000').replace(/\/+$/, '')}/api/v1/ingest/sessions`);
+  const url = new URL(`${(process.env.COMMAND_CENTER_URL || 'http://localhost:3000').replace(/\/+$/, '')}${pathname}`);
   if (url.protocol === 'http:' && !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) && process.env.CC_ALLOW_HTTP !== '1') {
     throw new Fail('Refusing to send the token over plain HTTP to a remote host. Use https, or set CC_ALLOW_HTTP=1.');
   }
-  return async (payload) => {
-    const response = await fetch(url, {
-      method: 'POST',
-      redirect: 'error', // never forward the token elsewhere
-      headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
-      body: JSON.stringify(payload),
-    });
-    const body = await response.json().catch(() => ({}));
-    return { status: response.status, body };
-  };
+  return fetch(url, {
+    method,
+    redirect: 'error', // never forward the token elsewhere
+    headers: { authorization: `Bearer ${token}`, ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...headers },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  }).then(async (response) => ({ status: response.status, body: await response.json().catch(() => ({})) }));
 }
 
 const ok = (r) => r.status === 200 || r.status === 201;
 const failure = (r) =>
-  new Fail(`Server answered ${r.status}: ${r.body.error ?? 'unknown error'}${r.body.details ? ` ${JSON.stringify(r.body.details).slice(0, 500)}` : ''}`);
+  new Fail(
+    r.status === 409 && r.body.details?.fields_version
+      ? 'The field list changed or no version was sent. Run `command-center.mjs fields` again, read it and resend.'
+      : `Server answered ${r.status}: ${r.body.error ?? 'unknown error'}${r.body.details ? ` ${JSON.stringify(r.body.details).slice(0, 500)}` : ''}`,
+  );
 
 async function push(send, source, session, messages, force) {
   const chunks = batches(messages);
@@ -225,7 +227,8 @@ async function push(send, source, session, messages, force) {
       result = await request(messages, result.body.current_revision + 1, 'full');
     }
     if (!ok(result)) {
-      if (result.status === 409) throw new Fail(`${result.body.error} (stored revision ${result.body.current_revision}). Use --force to overwrite.`);
+      if (result.status === 409 && result.body.current_revision !== undefined)
+        throw new Fail(`${result.body.error} (stored revision ${result.body.current_revision}). Use --force to overwrite.`);
       throw failure(result);
     }
     return result.body;
@@ -270,11 +273,22 @@ async function main() {
     console.log(JSON.stringify({ file, external_id: session.external_id, revision: session.revision, batches: batches(messages).length, roles }, null, 2));
     return;
   }
-  const body = await push(client(), process.env.COMMAND_CENTER_SOURCE || 'claude-code-local', session, messages, options.force);
+  const body = await push(
+    (payload) => api('POST', '/api/v1/ingest/sessions', payload),
+    process.env.COMMAND_CENTER_SOURCE || 'claude-code-local',
+    session,
+    messages,
+    options.force,
+  );
   console.log(`${body.outcome}: session ${body.session_id}, revision ${body.revision}, ${body.message_count} messages`);
 }
 
-main().catch((error) => {
-  console.error(error instanceof Fail ? error.message : `Push failed: ${error.cause?.message ?? error.message}`);
-  process.exitCode = 1;
-});
+export { api, buildSession, convert, Fail, failure, findTranscript, push };
+
+// Also imported by command-center.mjs, so main() runs only when this file is the one started.
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((error) => {
+    console.error(error instanceof Fail ? error.message : `Push failed: ${error.cause?.message ?? error.message}`);
+    process.exitCode = 1;
+  });
+}
