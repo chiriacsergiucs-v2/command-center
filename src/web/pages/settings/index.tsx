@@ -5,6 +5,7 @@ import { Anthropic } from './Anthropic';
 import { AuditLog } from './AuditLog';
 import { Data } from './Data';
 import { Failures, RefusedPushes } from './Failures';
+import { PublishFields } from './PublishFields';
 import { Tokens } from './Tokens';
 
 function Settings() {
@@ -13,6 +14,7 @@ function Settings() {
       <h1>Settings</h1>
       <Anthropic />
       <Tokens />
+      <PublishFields />
       <Failures />
       <RefusedPushes />
       <Data />

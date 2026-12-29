@@ -1,9 +1,19 @@
+import type { Published, PublishedValue } from '../../shared/publish.js';
 import { purgeAiCache } from '../anthropic/cache.js';
 import { type Db, now } from '../db.js';
 import { indexDoc } from '../search.js';
 
 export function sessionTags(db: Db, sessionId: string): string[] {
   return (db.prepare('SELECT tag FROM session_tags WHERE session_id = ? ORDER BY tag').all(sessionId) as { tag: string }[]).map((r) => r.tag);
+}
+
+export function publishedFields(db: Db, sessionId: string): Published | null {
+  const row = db.prepare('SELECT revision, fields_version, published_at, fields_json FROM session_published WHERE session_id = ?').get(sessionId) as
+    | (Omit<Published, 'fields'> & { fields_json: string })
+    | undefined;
+  if (!row) return null;
+  const { fields_json, ...rest } = row;
+  return { ...rest, fields: JSON.parse(fields_json) as PublishedValue[] };
 }
 
 const addTags = (db: Db, sessionId: string, tags: string[], origin: 'source' | 'user') => {

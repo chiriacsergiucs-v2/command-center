@@ -9,17 +9,22 @@ import type { Db } from './db.js';
 import { executionModules } from './executions/routes.js';
 import { executePromptHandler } from './executions/service.js';
 import { ingestionModules } from './ingestion/index.js';
+import { tokenAuth } from './ingestion/token-auth.js';
 import { insightModules } from './insights/index.js';
 import { createWorker } from './jobs.js';
 import { pipelineHandler, postprocessingModules, triggerPipelines } from './postprocessing/index.js';
 import { promptModules } from './prompts/index.js';
+import { publishModules, seedPublishFields } from './publish/index.js';
 import { ruleJobHandlers, ruleModules } from './rules/index.js';
 
 /** Wires every module over one database. Used by the entry point and by the tests. */
 export function buildServer(db: Db) {
   const ai = anthropicAi(db);
+  // One rate limit per token across every token-authenticated route.
+  const authenticate = tokenAuth(db);
   const modules = [
-    ...ingestionModules(db),
+    ...ingestionModules(db, authenticate),
+    ...publishModules(db, authenticate),
     ...collectionModules(db, ai),
     ...ruleModules(db, ai),
     ...promptModules(db, ai),
@@ -30,7 +35,10 @@ export function buildServer(db: Db) {
     ...executionModules(db, ai),
     ...postprocessingModules(db),
   ];
-  const app = createApp(db, modules, (userId) => seedWishlist(db, userId));
+  const app = createApp(db, modules, (userId) => {
+    seedWishlist(db, userId);
+    seedPublishFields(db);
+  });
   const rules = ruleJobHandlers(db, ai);
   const worker = createWorker(
     db,

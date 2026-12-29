@@ -138,6 +138,33 @@ async function workflow(browser, width) {
     await see('Which gearbox seal do I need?');
     await fits('session detail');
 
+    step('publish fields');
+    const auth = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+    const { version } = await (await fetch(`${base}/api/v1/publish/fields`, { headers: auth })).json();
+    const published = await fetch(`${base}/api/v1/publish/sessions`, {
+      method: 'POST',
+      headers: auth,
+      body: JSON.stringify({
+        schema: 'session-export/v1',
+        source: { id: 'claude-code' },
+        session: { external_id: 'e2e-2', revision: 1, status: 'archived', title: 'Published session', started_at: new Date().toISOString() },
+        messages: [{ index: 0, role: 'user', content: 'Done.' }],
+        mode: 'full',
+        fields_version: version,
+        fields: { summary: 'Seal size settled.', decisions: ['Use the 40mm seal'], open_tasks: [] },
+      }),
+    });
+    if (published.status !== 201) throw new Error(`publish returned ${published.status}: ${await published.text()}`);
+    await nav('Sessions');
+    await page.getByRole('link', { name: 'Published session' }).click();
+    await see('Use the 40mm seal');
+    await fits('published session');
+    await nav('Settings');
+    await button('Add field').scrollIntoViewIfNeeded();
+    await button('Save fields').click();
+    await see('Saved.');
+    await fits('publish fields');
+
     step('see the item');
     // The worker runs in the background: reload until the rule has added the item.
     for (let i = 0; ; i++) {

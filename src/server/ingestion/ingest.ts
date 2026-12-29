@@ -16,6 +16,10 @@ export interface IngestActor {
   manual?: boolean;
   /** Set when automation produced the session, so the recursion guard carries over. */
   cause?: Job;
+  /** Runs in the ingest transaction before anything is written, and not on a replay; throw to refuse. */
+  check?: () => void;
+  /** Runs in the ingest transaction when the session was stored or already identical; not on a replay. */
+  onApplied?: (sessionId: string, revision: number) => void;
 }
 
 export interface IngestResult {
@@ -104,6 +108,7 @@ function apply(db: Db, data: ParsedSessionExport, requestHash: string, actor: In
     }
   }
 
+  actor.check?.();
   const sourceId = sourceIdFor(db, data, actor);
   const input = data.session;
   const existing = db
@@ -163,6 +168,7 @@ function apply(db: Db, data: ParsedSessionExport, requestHash: string, actor: In
     if (hash !== existing.current_hash) return refuse('conflict', 'Same revision with different content');
     const result: IngestResult = { status: 200, body: { session_id: existing.id, revision: current, outcome: 'noop', message_count: stored.length } };
     recordEvent(db, tokenId, key, requestHash, existing.id, successOutcome('noop'), result);
+    actor.onApplied?.(existing.id, current);
     return result;
   }
 
@@ -242,6 +248,7 @@ function apply(db: Db, data: ParsedSessionExport, requestHash: string, actor: In
 
   const result: IngestResult = { status: 201, body: { session_id: sessionId, revision: input.revision, outcome: 'created', message_count: messages.length } };
   recordEvent(db, tokenId, key, requestHash, sessionId, successOutcome('created'), result);
+  actor.onApplied?.(sessionId, input.revision);
   if (actor.manual) audit(db, actor.actor, 'session.import', 'session', sessionId, { revision: input.revision });
   return result;
 }

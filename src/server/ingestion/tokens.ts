@@ -10,6 +10,8 @@ import { notFound } from '../errors.js';
 const createBody = z.object({
   label: z.string().trim().min(1).max(100),
   source: z.object({ slug: sourceSlugSchema, label: z.string().trim().max(200).optional() }),
+  /** Chosen at creation and not changeable afterwards. */
+  can_write_items: z.boolean().default(false),
 });
 
 export function tokenRoutes(db: Db) {
@@ -17,12 +19,14 @@ export function tokenRoutes(db: Db) {
 
   app.get('/', (c) =>
     c.json({
-      tokens: db
-        .prepare(
-          `SELECT t.id, t.label, s.slug AS source, s.label AS source_label, t.created_at, t.revoked_at, t.last_used_at
+      tokens: (
+        db
+          .prepare(
+            `SELECT t.id, t.label, s.slug AS source, s.label AS source_label, t.can_write_items, t.created_at, t.revoked_at, t.last_used_at
            FROM api_tokens t JOIN sources s ON s.id = t.source_id ORDER BY t.id DESC`,
-        )
-        .all(),
+          )
+          .all() as { can_write_items: number }[]
+      ).map((t) => ({ ...t, can_write_items: t.can_write_items === 1 })),
     }),
   );
 
@@ -39,11 +43,18 @@ export function tokenRoutes(db: Db) {
         at,
       );
       const source = db.prepare('SELECT id FROM sources WHERE slug = ?').get(body.source.slug) as { id: string };
-      db.prepare('INSERT INTO api_tokens (id, source_id, label, token_hash, created_at) VALUES (?,?,?,?,?)').run(id, source.id, body.label, sha256(token), at);
-      audit(db, c.get('userId'), 'token.create', 'api_token', id, { source: body.source.slug });
+      db.prepare('INSERT INTO api_tokens (id, source_id, label, token_hash, can_write_items, created_at) VALUES (?,?,?,?,?,?)').run(
+        id,
+        source.id,
+        body.label,
+        sha256(token),
+        Number(body.can_write_items),
+        at,
+      );
+      audit(db, c.get('userId'), 'token.create', 'api_token', id, { source: body.source.slug, can_write_items: body.can_write_items });
     })();
     // The only time the token is ever returned.
-    return c.json({ id, token, label: body.label, source: body.source.slug, created_at: at }, 201);
+    return c.json({ id, token, label: body.label, source: body.source.slug, can_write_items: body.can_write_items, created_at: at }, 201);
   });
 
   app.delete('/:id', (c) => {

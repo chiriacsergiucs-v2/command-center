@@ -1,5 +1,6 @@
 import { type FormEvent, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import type { Published } from '../../../shared/publish';
 import { api } from '../../api';
 import type { SessionSummary } from './SessionList';
 import { ErrorNotice, errorText, formatTime, Skeleton, useLoad } from './shared';
@@ -16,6 +17,7 @@ interface Message {
 }
 interface Detail {
   session: SessionSummary;
+  published: Published | null;
   messages: Message[];
   revisions: { revision: number; mode: 'full' | 'patch'; message_count: number; content_hash: string; ingested_at: string }[];
   items: { id: string; title: string; reviewed: number; collection_slug: string; collection_name: string }[];
@@ -154,6 +156,36 @@ function Tags({ id, initial }: { id: string; initial: string[] }) {
   );
 }
 
+function PublishedFields({ published }: { published: Published }) {
+  return (
+    <section className="card stack wrap" aria-labelledby="published">
+      <h2 id="published">Published fields</h2>
+      <div className="muted">
+        session revision {published.revision} · {formatTime(published.published_at)}
+      </div>
+      {published.fields.map((f) => (
+        <div key={f.key}>
+          <strong>{f.label}</strong>
+          {Array.isArray(f.value) ? (
+            f.value.length === 0 ? (
+              <div className="muted">None.</div>
+            ) : (
+              <ul>
+                {f.value.map((entry, i) => (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: a fixed list that may repeat entries
+                  <li key={i}>{entry}</li>
+                ))}
+              </ul>
+            )
+          ) : (
+            <div className="content">{String(f.value)}</div>
+          )}
+        </div>
+      ))}
+    </section>
+  );
+}
+
 /** New numbered runs of every enabled rule, through each rule's reprocess endpoint. */
 function RerunRules({ id, onQueued }: { id: string; onQueued: () => void }) {
   const [busy, setBusy] = useState(false);
@@ -271,6 +303,7 @@ export function SessionDetail() {
             </div>
           </header>
           <Tags key={data.session.id} id={data.session.id} initial={data.session.tags} />
+          {data.published && <PublishedFields published={data.published} />}
           <div className="detail">
             <section aria-labelledby="conversation">
               <h2 id="conversation">Conversation</h2>

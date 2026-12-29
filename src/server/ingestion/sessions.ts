@@ -6,7 +6,7 @@ import type { AuthEnv } from '../auth.js';
 import { type Db, now } from '../db.js';
 import { AppError, notFound } from '../errors.js';
 import { ftsQuery } from '../search.js';
-import { deleteSession, indexSession, sessionTags, setTags } from './store.js';
+import { deleteSession, indexSession, publishedFields, sessionTags, setTags } from './store.js';
 
 const day = z.union([z.iso.date(), z.iso.datetime()]);
 const listQuery = z.object({
@@ -158,6 +158,7 @@ export function sessionRoutes(db: Db) {
     const session = find(c.req.param('id'));
     return c.json({
       session: { ...session, tags: sessionTags(db, session.id) },
+      published: publishedFields(db, session.id),
       messages: db
         .prepare(
           `SELECT m.id, m.idx AS "index", m.role, m.content, m.created_at, m.model, r.revision,
