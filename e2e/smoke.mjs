@@ -211,8 +211,9 @@ async function workflow(browser, width) {
     await page.waitForURL(/\/execution\/[^/]+$/);
     await see('The fake model says hello.');
     await fits('execution detail');
-    const sent = fake.calls().at(-1).body.messages.at(-1).content;
-    if (!sent.includes('NEVER SHARE SECRETS.')) problems.push(`protected text was not sent unchanged: ${sent}`);
+    // Background AI work on ingested sessions may call the model too, so look for the execution's call, not the last one.
+    const sent = fake.calls().map((c) => c.body.messages.at(-1).content);
+    if (!sent.some((content) => content.includes('NEVER SHARE SECRETS.'))) problems.push(`protected text was not sent unchanged: ${sent.join(' | ')}`);
 
     step('see the history');
     await nav('Execution');
