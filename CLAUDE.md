@@ -5,9 +5,11 @@
 - `.claude/rules/` — rules that load only when a matching file is read or edited: `server.md`, `ai.md`,
   `migrations.md`, `web.md`. When planning without touching those paths, read the file yourself.
 - `.claude/hooks/` — the session hooks wired in `.claude/settings.json`:
+  `cloud-bootstrap.sh` (recent commits and the wiki index at start; installs RTK in a cloud session),
+  `guard.mjs` and `rtk.mjs` (see "Session memory, context and tools"),
   `compact-state.sh` and `compact-instructions.md` (what a compaction must keep, and the git state printed after it),
-  `format-edit.mjs` (formats each edited file) and `stop-check.mjs` (format and lint of changed files before a turn
-  ends; blocks once); the four files are copied from the `ai-config` skeleton.
+  `format-edit.mjs` (formats each edited file) and `stop-check.mjs` (format, lint and type-check of changed
+  files before a turn ends; blocks once); these files are copied from the `ai-config` skeleton.
 
 ## Coding conduct
 
@@ -23,3 +25,19 @@ file, the repository's skills and the mode words win over this section.
 - Remove the imports, variables and functions your change orphaned. Mention other dead code; do not delete it.
 - A refactor keeps the tests passing before and after.
 - For multi-step work, plan each step as `[step] → verify: [check]`.
+
+## Session memory, context and tools
+
+- `docs/wiki/` is the memory between sessions: `INDEX.md` lists the pages, `STATE.md` holds decisions in force, failed
+  approaches and next steps. Read both before you start. Update `STATE.md` in the pull request that changes one of them;
+  link to the ledger or ADR that owns a fact instead of copying it. Pull request review is the memory audit.
+- Send noisy exploration and full test logs to a subagent, so the main thread keeps its context.
+- In a long session, call `check_my_health` (`context-rot-detection` in `.mcp.json`) after about 40 tool calls and before a
+  risky step. Its score is an estimate from the numbers you pass. On a low score, update `STATE.md`, then compact.
+- Look up a library's current API with Context7 (`.mcp.json`) before relying on memory. Its queries leave the machine:
+  send library names and general questions, never code, names or data from this repository.
+- End a reply that changed files with a short list that fits a phone: files changed, checks passed or failed, pull request
+  link. No raw diffs.
+- Hooks in `.claude/hooks/`: `guard.mjs` refuses `rm -rf` on kept files, force pushes, and edits to `.env` files or applied
+  migrations; never work around it. `rtk.mjs` shortens the output of `git status`, `ls`, installs and similar commands; add
+  `| cat` for the full output.
