@@ -224,6 +224,10 @@ export function recoverExecutions(db: Db): void {
   db.prepare("UPDATE executions SET status = 'failed', stop_reason = 'error: interrupted by a restart', finished_at = ? WHERE status = 'running'").run(now());
 }
 
+export function failExecution(db: Db, id: string): void {
+  db.prepare("UPDATE executions SET status = 'failed', finished_at = ? WHERE id = ? AND status = 'running'").run(now(), id);
+}
+
 export interface TurnEvents {
   onText?: (delta: string) => void;
   onThinking?: (delta: string) => void;
@@ -330,7 +334,7 @@ function ingestExecution(db: Db, id: string, cause?: Job): void {
   const row = executionRow(db, id);
   const messages = executionMessages(db, id);
   const prompt = row.prompt_id ? (db.prepare('SELECT title FROM prompts WHERE id = ?').get(row.prompt_id) as { title: string } | undefined) : undefined;
-  const result = ingestSession(
+  ingestSession(
     db,
     {
       schema: SESSION_EXPORT_SCHEMA,
@@ -350,10 +354,10 @@ function ingestExecution(db: Db, id: string, cause?: Job): void {
         .map((m, index) => ({ index, role: m.role, content: clip(m.content), model: m.role === 'assistant' ? row.model : null })),
       mode: 'full',
     },
-    { actor: 'system', cause },
+    // Linked in the ingest's own transaction: before the worker can run, so rules see an execution session,
+    // and never apart from it, so deleting the session also finds the execution.
+    { actor: 'system', cause, onApplied: (sessionId) => db.prepare('UPDATE executions SET session_id = ? WHERE id = ?').run(sessionId, id) },
   );
-  // Set before the worker can run, so rules see this as an execution session.
-  if (result.body.session_id) db.prepare('UPDATE executions SET session_id = ? WHERE id = ?').run(result.body.session_id, id);
 }
 
 /** Conversation content handed to a prompt is delimited and marked as data (R-12.7). */

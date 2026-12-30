@@ -39,7 +39,8 @@ export function createApp(db: Db, modules: Module[] = [], onFirstUser: (userId: 
   app.onError((error, c) => {
     if (error instanceof AppError) return c.json({ error: error.message, details: error.details }, error.status);
     if (error instanceof ZodError) return c.json({ error: 'Invalid input', details: error.issues }, 422);
-    if (error instanceof SyntaxError) return c.json({ error: 'Invalid JSON' }, 400);
+    // A request without a body cannot send bad JSON: there it is corrupt stored data, so log it.
+    if (error instanceof SyntaxError && c.req.method !== 'GET') return c.json({ error: 'Invalid JSON' }, 400);
     if (String((error as { code?: string }).code ?? '').startsWith('SQLITE_CONSTRAINT')) return c.json({ error: 'Conflicts with existing data' }, 409);
     console.error('request failed', error.message);
     return c.json({ error: 'Internal error' }, 500);

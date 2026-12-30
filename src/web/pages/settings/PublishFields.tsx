@@ -83,7 +83,14 @@ export function PublishFields() {
                   <input value={f.description} maxLength={500} onChange={(e) => change(f.row, { description: e.target.value })} />
                 </label>
                 <div>
-                  <button type="button" aria-label={`Remove field ${f.label || i + 1}`} onClick={() => setRows(rows.filter((x) => x.row !== f.row))}>
+                  <button
+                    type="button"
+                    aria-label={`Remove field ${f.label || i + 1}`}
+                    onClick={() => {
+                      setRows(rows.filter((x) => x.row !== f.row));
+                      setMessage('');
+                    }}
+                  >
                     Remove
                   </button>
                 </div>
@@ -94,7 +101,10 @@ export function PublishFields() {
             <button
               type="button"
               disabled={rows.length >= 40}
-              onClick={() => setRows([...rows, withRow({ key: '', label: '', type: 'text', required: false, description: '' })])}
+              onClick={() => {
+                setRows([...rows, withRow({ key: '', label: '', type: 'text', required: false, description: '' })]);
+                setMessage('');
+              }}
             >
               Add field
             </button>

@@ -67,7 +67,8 @@ export function ListPage() {
                   </h2>
                   <p>{c.description}</p>
                   <p>
-                    {c.itemCount} items{c.unreviewedCount > 0 && <span className="badge warn">{c.unreviewedCount} unreviewed</span>}
+                    {c.itemCount} item{c.itemCount === 1 ? '' : 's'}
+                    {c.unreviewedCount > 0 && <span className="badge warn">{c.unreviewedCount} unreviewed</span>}
                   </p>
                 </article>
               ))}

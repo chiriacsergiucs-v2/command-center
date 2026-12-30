@@ -4,6 +4,7 @@ import { CSS } from '@dnd-kit/utilities';
 import { type ReactNode, useCallback, useEffect, useState } from 'react';
 import type { DiffPart } from '../../../shared/prompts.js';
 import { ApiError, api } from '../../api';
+import { useReturnFocus } from '../../discard';
 import './prompts.css';
 
 export const message = (e: unknown) => (e instanceof Error ? e.message : 'Request failed');
@@ -27,7 +28,9 @@ export function useLoad<T>(path: string) {
     };
   }, [path, tick]);
   const reload = useCallback(() => setTick((t) => t + 1), []);
-  return { data: state.data, error: state.error, reload };
+  // Never the previous path's data under a new selection.
+  const fresh = state.path === path;
+  return { data: fresh ? state.data : undefined, error: fresh ? state.error : undefined, reload };
 }
 
 /** Runs one async action at a time and keeps its error for display. */
@@ -91,9 +94,10 @@ export function Confirm({
   disabled?: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const trigger = useReturnFocus();
   if (!open)
     return (
-      <button type="button" disabled={disabled} onClick={() => setOpen(true)}>
+      <button type="button" ref={trigger.ref} disabled={disabled} onClick={() => setOpen(true)}>
         {children}
       </button>
     );
@@ -103,7 +107,7 @@ export function Confirm({
       <span>{question}</span>
       <button
         type="button"
-        className="primary"
+        className="danger"
         // biome-ignore lint/a11y/noAutofocus: focus moves to the confirmation the user just asked for
         autoFocus
         onClick={() => {
@@ -113,7 +117,13 @@ export function Confirm({
       >
         {confirmLabel}
       </button>
-      <button type="button" onClick={() => setOpen(false)}>
+      <button
+        type="button"
+        onClick={() => {
+          setOpen(false);
+          trigger.returnFocus();
+        }}
+      >
         Cancel
       </button>
     </span>

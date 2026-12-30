@@ -34,6 +34,8 @@ export interface ActionEnv {
   calls: Pick<AiRequest, 'batchJob' | 'freshSince' | 'epoch' | 'sources'>;
 }
 export interface ApplyEnv extends ActionEnv {
+  /** Records written by this run so far. */
+  written: Set<string>;
   job: Job;
   /** Queues another rule for this session; returns a note for the run result. */
   trigger(ruleId: string): string;
@@ -122,16 +124,22 @@ export function writeRecords(env: ActionEnv, kind: RecordKind, records: Quoted[]
   const mine = `kind = @kind ${scope} AND ${owner}`;
   const params = { kind, ruleId: pipelineId ?? ruleId, sessionId: session.id };
   const stored = JSON.stringify(pipelineId ? { ...data, pipelineId } : data);
-  db.prepare(`DELETE FROM knowledge_records WHERE status = 'open' AND ${mine}`).run(params);
+  const own = (env as Partial<ApplyEnv>).written;
+  db.prepare(`DELETE FROM knowledge_records WHERE status = 'open' AND ${mine} AND id NOT IN (SELECT value FROM json_each(@fresh))`).run({
+    ...params,
+    fresh: JSON.stringify([...(own ?? [])]),
+  });
   const closed = new Set((db.prepare(`SELECT body FROM knowledge_records WHERE ${mine}`).all(params) as { body: string }[]).map((r) => r.body));
   let written = 0;
   for (const record of records) {
     if (closed.has(record.text)) continue;
     const ref = locate(session.messages, record.quote);
+    const id = newId();
     db.prepare(
       `INSERT INTO knowledge_records (id, kind, body, data_json, session_id, message_id, char_start, char_end, excerpt, rule_run_id, execution_id, created_at, updated_at)
        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-    ).run(newId(), kind, record.text, stored, session.id, ref.messageId, ref.charStart, ref.charEnd, ref.excerpt, runId, executionId ?? null, now(), now());
+    ).run(id, kind, record.text, stored, session.id, ref.messageId, ref.charStart, ref.charEnd, ref.excerpt, runId, executionId ?? null, now(), now());
+    own?.add(id);
     written++;
   }
   return written;
@@ -316,10 +324,10 @@ async function prepareEntities(env: ActionEnv, action: Extract<Action, { kind: '
   };
 }
 
-const DECISION = /^\s*(?:[-*]\s*)?(?:decision|decided|we decided|we will|hotărât|decizie)\b[:\s-]*(.+)$/i;
-const REQUIREMENT = /^\s*(?:[-*]\s*)?(?:requirement|must|should|required|cerință)\b[:\s-]*(.+)$/i;
+const DECISION = /^\s*(?:[-*]\s*)?(?:decision|decided|we decided|we will|hotărât|decizie)\b[:\s-]*([^:\s-].*)$/i;
+const REQUIREMENT = /^\s*(?:[-*]\s*)?(?:requirement|must|should|required|cerință)\b[:\s-]*([^:\s-].*)$/i;
 
-const lines = (messages: Message[]) => messages.flatMap((m) => m.content.split('\n').map((line) => ({ role: m.role, line })));
+const lines = (messages: Message[]) => messages.flatMap((m) => m.content.split(/\r?\n/).map((line) => ({ role: m.role, line })));
 
 async function prepareDecisions(env: ActionEnv, mode: 'ai' | 'deterministic'): Promise<Apply> {
   let decisions: (Quoted & { status: 'open' | 'decided' | 'reversed' })[] = [];

@@ -3,15 +3,13 @@
 The token-authenticated endpoints (`/api/v1/...`: ingestion, publishing, item writing) are in
 [openapi.yaml](openapi.yaml). Everything here is used by the web app. Request schemas live in `src/shared/*.ts` and next to each route.
 
-> **Re-check:** dashboard/insights routes and settings features were being added while this was
-> written. Compare with `src/server/index.ts` and `src/server/auth.ts` before relying on this list.
-> No dashboard or insights routes are documented here.
+> Dashboard (`src/server/dashboard`) and insights (`src/server/insights`) routes are not listed here.
 
 ## Conventions
 
 - JSON in and out; bodies are limited to 10 MB.
 - Auth is the `cc_session` cookie (HttpOnly, SameSite=Lax, 14 days). Except `/healthz`,
-  `/api/auth/state`, `/setup` and `/login`, every endpoint below requires it.
+  `/api/auth/state`, `/setup`, `/login` and the token routes (`/api/v1/...`, bearer token), every endpoint below requires it.
 - Signed-in non-GET requests must send `x-csrf-token` (returned by setup, login and `state`).
 - Errors: `{ "error": string, "details"?: ... }` with 400, 401, 403, 404, 409, 413, 422, 429, 500 or 502 (Anthropic API unreachable or failing).
 
@@ -53,7 +51,7 @@ curl -b jar -H 'x-csrf-token: <csrfToken>' -H 'content-type: application/json' \
 | `GET` · `PUT /api/publish-fields` | `{version, fields}`; `PUT {fields: [{key, label, type: text\|list\|url\|number\|boolean, required?, description?}]}` replaces the list (max 40) |
 | `DELETE /api/tokens/:id` | revokes |
 | `POST /api/import` | one `session-export/v1` document; same results as ingestion, no source restriction |
-| `GET /api/jobs` | up to 200 failed or dead jobs with attempt history |
+| `GET /api/jobs` | up to 200 failed, dead or waiting-to-retry jobs with attempt history |
 | `POST /api/jobs/:id/retry` | 409 unless failed or dead |
 
 ## Publishing and item writing with a token
@@ -219,8 +217,8 @@ chain stops at depth 3; refused runs are recorded as failed. Such prompts may us
 
 | Endpoint | Notes |
 |---|---|
-| `GET /api/data/export` | JSON of all data except password, token and session secrets and settings |
+| `GET /api/data/export` | JSON of all data except password, token and session secrets and encrypted settings |
 | `GET` · `POST /api/data/backups` | list, create |
 | `POST /api/data/backups/:name` | `{password}`; download (a full database, including password hash) |
-| `POST /api/data/delete-all` | `{confirm:"DELETE", password}`; deletes everything, including the account; the audit log and backup files remain |
+| `POST /api/data/delete-all` | `{confirm:"DELETE", password}`; deletes everything, including the account, backups and database copies; only the audit log remains |
 | `GET /api/data/audit?action=&offset=` | 100 per page; `action` is a prefix |

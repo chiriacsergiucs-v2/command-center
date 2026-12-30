@@ -1,6 +1,7 @@
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../api';
+import { useDiscardGuard } from '../../discard';
 import { Confirm, ErrorNote, label, newId, SortableList, useAction, useLoad, when } from '../prompts/common';
 import type { Prompt } from '../prompts/types';
 
@@ -204,8 +205,24 @@ function StepFields({ step, set, lists }: { step: Step; set: (config: Config) =>
 
 const strip = (p: Pipeline) => ({ name: p.name, trigger: p.trigger, enabled: p.enabled, steps: p.steps.map(({ kind, config }) => ({ kind, config })) });
 
-function Editor({ initial, lists, onSaved }: { initial: Pipeline | null; lists: Lists; onSaved: (id: string | null) => void }) {
-  const [pipeline, setPipeline] = useState<Pipeline>(initial ?? { id: '', name: '', trigger: 'ingest', enabled: true, steps: [] });
+const blank: Pipeline = { id: '', name: '', trigger: 'ingest', enabled: true, steps: [] };
+
+function Editor({
+  initial,
+  lists,
+  onSaved,
+  onDirty,
+}: {
+  initial: Pipeline | null;
+  lists: Lists;
+  onSaved: (id: string | null) => void;
+  onDirty: (dirty: boolean) => void;
+}) {
+  const [pipeline, setPipeline] = useState<Pipeline>(initial ?? blank);
+  // The server's copy may differ in shape from the edited one, so compare with what was last saved here.
+  const [start, setStart] = useState(() => JSON.stringify(initial ?? blank));
+  const dirty = JSON.stringify(pipeline) !== start;
+  useEffect(() => onDirty(dirty), [dirty, onDirty]);
   const [saved, setSaved] = useState(false);
   const action = useAction();
   const change = (patch: Partial<Pipeline>) => {
@@ -221,6 +238,7 @@ function Editor({ initial, lists, onSaved }: { initial: Pipeline | null; lists: 
         strip(pipeline),
       );
       setSaved(true);
+      setStart(JSON.stringify(pipeline));
       onSaved(result.pipeline.id);
     });
   };
@@ -353,6 +371,13 @@ export function PostprocessingPage() {
   const prompts = useLoad<{ prompts: Prompt[] }>('/prompts');
   const collections = useLoad<{ collections: Lists['collections'] }>('/collections');
   const [choice, setChoice] = useState<string | null>(null);
+  const [dirty, setDirty] = useState(false);
+  const discard = useDiscardGuard(dirty);
+  const choose = (id: string) =>
+    discard.guard(() => {
+      setDirty(false);
+      setChoice(id);
+    });
   const pipelines = list.data?.pipelines ?? [];
   const selected = choice === 'new' ? null : (pipelines.find((p) => p.id === choice) ?? pipelines[0] ?? null);
   return (
@@ -365,7 +390,7 @@ export function PostprocessingPage() {
       ) : (
         <>
           <div className="toolbar">
-            <select aria-label="Pipeline" value={choice === 'new' || !selected ? 'new' : selected.id} onChange={(e) => setChoice(e.target.value)}>
+            <select aria-label="Pipeline" value={choice === 'new' || !selected ? 'new' : selected.id} onChange={(e) => choose(e.target.value)}>
               {pipelines.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}
@@ -373,13 +398,15 @@ export function PostprocessingPage() {
               ))}
               {!selected && <option value="new">New pipeline</option>}
             </select>
-            <button type="button" onClick={() => setChoice('new')}>
+            <button type="button" onClick={() => choose('new')}>
               New pipeline
             </button>
           </div>
+          {discard.prompt}
           <Editor
             key={selected?.id ?? 'new'}
             initial={selected}
+            onDirty={setDirty}
             lists={{ prompts: prompts.data?.prompts ?? [], collections: collections.data?.collections ?? [] }}
             onSaved={(id) => {
               setChoice(id);

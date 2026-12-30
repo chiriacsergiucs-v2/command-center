@@ -204,7 +204,14 @@ function api(method, pathname, body, headers = {}) {
     redirect: 'error', // never forward the token elsewhere
     headers: { authorization: `Bearer ${token}`, ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...headers },
     body: body === undefined ? undefined : JSON.stringify(body),
-  }).then(async (response) => ({ status: response.status, body: await response.json().catch(() => ({})) }));
+  }).then(async (response) => ({
+    status: response.status,
+    body: await response.json().catch(() => {
+      // A success page that is not JSON comes from a wrong address or a captive portal: nothing was stored.
+      if (response.ok) throw new Fail('The server answered without JSON. Check COMMAND_CENTER_URL.');
+      return {};
+    }),
+  }));
 }
 
 const ok = (r) => r.status === 200 || r.status === 201;

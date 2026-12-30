@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import type { FieldOptions, FieldType, Item } from '../../../shared/collections';
-import { useLoad } from './util';
+import { ErrorNote, useLoad } from './util';
 
 export interface FieldLike {
   key: string;
@@ -47,15 +47,18 @@ function Reference({ field, value, onChange }: Props) {
   const current = typeof value === 'string' ? value : '';
   if (!target) return <input value={current} placeholder="Item ID" onChange={(e) => onChange(e.target.value)} />;
   return (
-    <select value={current} onChange={(e) => onChange(e.target.value)}>
-      <option value="">—</option>
-      {current && !items.data?.items.some((i) => i.id === current) && <option value={current}>{current}</option>}
-      {items.data?.items.map((i) => (
-        <option key={i.id} value={i.id}>
-          {i.title}
-        </option>
-      ))}
-    </select>
+    <>
+      <select value={current} onChange={(e) => onChange(e.target.value)}>
+        <option value="">—</option>
+        {current && !items.data?.items.some((i) => i.id === current) && <option value={current}>{current}</option>}
+        {items.data?.items.map((i) => (
+          <option key={i.id} value={i.id}>
+            {i.title}
+          </option>
+        ))}
+      </select>
+      <ErrorNote error={items.error} onRetry={items.reload} />
+    </>
   );
 }
 

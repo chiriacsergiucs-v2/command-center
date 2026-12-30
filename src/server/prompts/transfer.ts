@@ -69,6 +69,8 @@ export function exportPrompts(db: Db, ids?: string[]): ExportFile {
     const promptId = queue.shift()!;
     if (seen.has(promptId)) continue;
     seen.add(promptId);
+    // An old version may still nest a template deleted since: the rest of the library exports anyway.
+    if (!ids?.includes(promptId) && !db.prepare('SELECT 1 FROM prompts WHERE id = ?').get(promptId)) continue;
     const p = promptRow(db, promptId);
     const numbers = (db.prepare('SELECT version FROM prompt_versions WHERE prompt_id = ? ORDER BY version').all(promptId) as { version: number }[]).map(
       (r) => r.version,

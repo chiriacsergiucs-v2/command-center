@@ -75,6 +75,7 @@ export function Library() {
         </button>
         <select
           aria-label="New from template"
+          disabled={action.busy}
           value=""
           onChange={(e) => {
             const t = allTemplates.data?.prompts.find((p) => p.id === e.target.value);
@@ -164,7 +165,7 @@ export function Library() {
               </p>
             )}
             <div className="toolbar">
-              <button type="button" onClick={() => void duplicate(p.id)}>
+              <button disabled={action.busy} type="button" onClick={() => void duplicate(p.id)}>
                 Duplicate
               </button>
               <Confirm

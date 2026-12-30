@@ -5,7 +5,7 @@ import { AppError } from './errors.js';
 /** Fixed-window limiter held in memory; the app runs as a single process. */
 export function rateLimiter(limit: number, windowMs: number) {
   const hits = new Map<string, { count: number; reset: number }>();
-  return (key: string): void => {
+  const take = (key: string): void => {
     const at = Date.now();
     if (hits.size > 10_000) for (const [k, v] of hits) if (v.reset <= at) hits.delete(k);
     const entry = hits.get(key);
@@ -15,6 +15,8 @@ export function rateLimiter(limit: number, windowMs: number) {
     }
     if (++entry.count > limit) throw new AppError(429, 'Too many requests');
   };
+  /** Forgets a key, for example after a successful sign-in. */
+  return Object.assign(take, { clear: (key: string) => void hits.delete(key) });
 }
 
 export const clientAddress = (c: Context): string =>

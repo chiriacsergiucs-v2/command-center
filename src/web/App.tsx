@@ -1,6 +1,6 @@
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
-import { NavLink, Route, Routes } from 'react-router-dom';
-import { api, setCsrfToken } from './api';
+import { NavLink, Route, Routes, useLocation } from 'react-router-dom';
+import { ApiError, api, setCsrfToken } from './api';
 import { pages } from './pages';
 
 interface AuthState {
@@ -44,15 +44,41 @@ function SignIn({ setup, onDone }: { setup: boolean; onDone: () => void }) {
 
 export function App() {
   const [auth, setAuth] = useState<AuthState | null>(null);
+  const [error, setError] = useState('');
+  const { pathname } = useLocation();
   const refresh = useCallback(() => {
-    void api<AuthState>('/auth/state').then((state) => {
-      setCsrfToken(state.csrfToken);
-      setAuth(state);
-    });
+    setError('');
+    api<AuthState>('/auth/state').then(
+      (state) => {
+        setCsrfToken(state.csrfToken);
+        setAuth(state);
+      },
+      (e: unknown) => setError(e instanceof Error ? e.message : 'Request failed'),
+    );
   }, []);
+  const signOut = () =>
+    api('/auth/logout', 'POST').then(refresh, (e: unknown) => {
+      // An expired sign-in ends at the sign-in form either way; anything else is shown.
+      if (e instanceof ApiError && e.status === 401) refresh();
+      else setError(e instanceof Error ? e.message : 'Sign out failed');
+    });
+  useEffect(() => {
+    const page = pages
+      .filter((p) => pathname === p.path || pathname.startsWith(`${p.path.replace(/\/$/, '')}/`))
+      .sort((a, b) => b.path.length - a.path.length)[0];
+    document.title = page ? `${page.label} · Command Center` : 'Command Center';
+  }, [pathname]);
   useEffect(refresh, [refresh]);
 
-  if (!auth) return <p className="loading">Loading…</p>;
+  const failure = error && (
+    <p className="error loading" role="alert">
+      {error}{' '}
+      <button type="button" onClick={refresh}>
+        Retry
+      </button>
+    </p>
+  );
+  if (!auth) return failure || <p className="loading">Loading…</p>;
   if (!auth.user) return <SignIn setup={auth.needsSetup} onDone={refresh} />;
 
   return (
@@ -63,11 +89,12 @@ export function App() {
             {page.label}
           </NavLink>
         ))}
-        <button type="button" className="link" onClick={() => void api('/auth/logout', 'POST').then(refresh)}>
+        <button type="button" className="link" onClick={() => void signOut()}>
           Sign out
         </button>
       </nav>
       <main>
+        {failure}
         <Routes>
           {pages.map((page) => (
             <Route key={page.path} path={page.route ?? page.path} element={<page.component />} />

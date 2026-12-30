@@ -6,5 +6,7 @@ services:
     environment:
       SECURE_COOKIES: '0' # set to 1 behind an HTTPS reverse proxy
     restart: unless-stopped
+    security_opt: ['no-new-privileges:true']
+    cap_drop: [ALL]
 volumes:
   app-data:

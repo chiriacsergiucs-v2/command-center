@@ -82,6 +82,7 @@ export function requireAuth(db: Db): MiddlewareHandler<AuthEnv> {
 export function authRoutes(db: Db, onFirstUser: (userId: string) => void) {
   const app = new Hono<AuthEnv>();
   const limit = rateLimiter(10, 15 * 60_000);
+  const decoy = argon2.hash(randomBytes(32).toString('hex'), { type: argon2.argon2id });
   const hasUser = () => (db.prepare('SELECT COUNT(*) AS n FROM users').get() as { n: number }).n > 0;
 
   app.get('/state', (c) => {
@@ -108,10 +109,14 @@ export function authRoutes(db: Db, onFirstUser: (userId: string) => void) {
     limit(`login:${client(c)}`);
     const body = credentials.parse(await c.req.json());
     const user = db.prepare('SELECT id, password_hash FROM users WHERE email = ?').get(body.email) as { id: string; password_hash: string } | undefined;
-    if (!user || !(await argon2.verify(user.password_hash, body.password))) {
+    // An unknown email costs the same time, so the answer does not say whether it is the owner's.
+    const matches = await argon2.verify(user?.password_hash ?? (await decoy), body.password);
+    if (!user || !matches) {
       audit(db, 'system', 'auth.login_failed');
       throw new AppError(401, 'Wrong email or password');
     }
+    // Only failures add up: a successful sign-in must not count towards a lockout.
+    limit.clear(`login:${client(c)}`);
     audit(db, user.id, 'auth.login', 'user', user.id);
     return c.json({ csrfToken: startSession(db, c, user.id) });
   });

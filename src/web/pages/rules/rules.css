@@ -68,8 +68,8 @@
   font-weight: 600;
 }
 .verdict.yes {
-  color: #2f8f4e;
+  color: light-dark(#1f6b36, #5cc77e);
 }
 .verdict.no {
-  color: #d33;
+  color: var(--error);
 }

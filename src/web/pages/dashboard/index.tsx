@@ -1,10 +1,11 @@
 import { closestCenter, DndContext, KeyboardSensor, PointerSensor, useSensor, useSensors } from '@dnd-kit/core';
 import { rectSortingStrategy, SortableContext, sortableKeyboardCoordinates, useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { type CSSProperties, useEffect, useState } from 'react';
+import { type CSSProperties, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../api';
 import type { Page } from '../../pages';
+import { ConfirmButton } from '../collections/util';
 import { ErrorNotice, errorText, formatTime, Skeleton, useLoad } from '../sessions/shared';
 import './dashboard.css';
 
@@ -266,7 +267,14 @@ function Dashboard() {
   }, [loaded.data]);
   const sensors = useSensors(useSensor(PointerSensor), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }));
 
-  async function run(request: () => Promise<View | undefined>) {
+  // One request at a time, in order, so an older layout response cannot overwrite a newer change.
+  const queue = useRef(Promise.resolve());
+  const run = (request: () => Promise<View | undefined>) => {
+    queue.current = queue.current.then(() => perform(request));
+    return queue.current;
+  };
+
+  async function perform(request: () => Promise<View | undefined>) {
     setBusy(true);
     setError('');
     try {
@@ -324,9 +332,12 @@ function Dashboard() {
               ))}
             </select>
           </label>
-          <button type="button" disabled={busy} onClick={() => void run(() => api<View>('/dashboard/layout', 'DELETE'))}>
-            Reset to default
-          </button>
+          <ConfirmButton
+            label="Reset to default"
+            confirmLabel="Confirm reset layout"
+            disabled={busy}
+            onConfirm={() => void run(() => api<View>('/dashboard/layout', 'DELETE'))}
+          />
         </div>
       )}
       <p role="status" className="muted">

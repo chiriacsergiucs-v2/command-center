@@ -1,6 +1,7 @@
 import { type FormEvent, useState } from 'react';
 import { AI_STEP_KINDS, PRE_STEP_KINDS, type PreprocessResult, type PreStepKind } from '../../../shared/prompts.js';
 import { api } from '../../api';
+import { useDiscardGuard } from '../../discard';
 import { Confirm, DiffView, ErrorNote, KeyRequired, label, newId, SortableList, useAction, useLoad } from './common';
 import type { Prompt, Snippet } from './types';
 
@@ -397,6 +398,12 @@ export function PreprocessingPage() {
   const collections = useLoad<{ collections: { id: string; name: string }[] }>('/collections');
   const [choice, setChoice] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
+  const discard = useDiscardGuard(dirty);
+  const choose = (id: string) =>
+    discard.guard(() => {
+      setChoice(id);
+      setDirty(false);
+    });
   const pipelines = list.data?.pipelines ?? [];
   const selected = choice === 'new' ? null : (pipelines.find((p) => p.id === choice) ?? pipelines[0] ?? null);
   return (
@@ -408,14 +415,7 @@ export function PreprocessingPage() {
       ) : (
         <>
           <div className="toolbar">
-            <select
-              aria-label="Pipeline"
-              value={choice === 'new' ? 'new' : (selected?.id ?? '')}
-              onChange={(e) => {
-                setChoice(e.target.value);
-                setDirty(false);
-              }}
-            >
+            <select aria-label="Pipeline" value={choice === 'new' ? 'new' : (selected?.id ?? '')} onChange={(e) => choose(e.target.value)}>
               {pipelines.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}
@@ -424,16 +424,11 @@ export function PreprocessingPage() {
               ))}
               {choice === 'new' && <option value="new">New pipeline</option>}
             </select>
-            <button
-              type="button"
-              onClick={() => {
-                setChoice('new');
-                setDirty(false);
-              }}
-            >
+            <button type="button" onClick={() => choose('new')}>
               New pipeline
             </button>
           </div>
+          {discard.prompt}
           <PipelineEditor
             key={selected?.id ?? 'new'}
             initial={selected}

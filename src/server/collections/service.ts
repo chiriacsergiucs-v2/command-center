@@ -232,7 +232,9 @@ export const normalise = (s: string): string =>
     .normalize('NFKD')
     .replace(/\p{M}/gu, '')
     .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, '');
+    // "+", "#" and a decimal point carry meaning: C, C++ and C# differ, and so do 1.5 and 15.
+    .replace(/(?<!\p{N})\.|\.(?!\p{N})/gu, '')
+    .replace(/[^\p{L}\p{N}+#.]+/gu, '');
 
 export function dedupeKey(collection: Collection, title: string, data: Data): string | null {
   const parts = collection.dedupeKeyFields.map((k) => {
@@ -242,6 +244,21 @@ export function dedupeKey(collection: Collection, title: string, data: Data): st
   if (parts.length && parts.every(Boolean)) return parts.join('|');
   const t = normalise(title);
   return t ? `title:${t}` : null;
+}
+
+/** Stored keys follow the collection's current key fields. */
+export function recomputeDedupeKeys(db: Db, collection: Collection): void {
+  const rows = db.prepare('SELECT id, title, data_json, dedupe_key FROM items WHERE collection_id = ?').all(collection.id) as {
+    id: string;
+    title: string;
+    data_json: string;
+    dedupe_key: string | null;
+  }[];
+  const update = db.prepare('UPDATE items SET dedupe_key = ? WHERE id = ?');
+  for (const row of rows) {
+    const key = dedupeKey(collection, row.title, JSON.parse(row.data_json) as Data);
+    if (key !== row.dedupe_key) update.run(key, row.id);
+  }
 }
 
 function bigrams(s: string): Set<string> {

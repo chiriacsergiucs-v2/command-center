@@ -2,7 +2,15 @@
   color-scheme: light dark;
   font-family: system-ui, sans-serif;
   --line: color-mix(in srgb, currentColor 18%, transparent);
-  --accent: #3b6ef5;
+  /* Borders of controls need 3:1 against the page; --line is for decoration. */
+  --control-line: color-mix(in srgb, currentColor 50%, transparent);
+  --accent: #2f5fd8;
+  --error: #c62828;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --error: #ff6b6b;
+  }
 }
 * {
   box-sizing: border-box;
@@ -16,7 +24,7 @@ textarea,
 button {
   font: inherit;
   padding: 8px 10px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-line);
   border-radius: 6px;
   background: Canvas;
   color: CanvasText;
@@ -31,6 +39,12 @@ button.primary {
   color: white;
   border-color: var(--accent);
 }
+button.danger,
+button[type="submit"].danger {
+  background: #b3261e;
+  color: white;
+  border-color: #b3261e;
+}
 button.link {
   background: none;
   border: 0;
@@ -41,7 +55,15 @@ label {
   gap: 4px;
 }
 .error {
-  color: #d33;
+  color: var(--error);
+}
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 .loading {
   padding: 24px;
@@ -72,6 +94,8 @@ nav a {
   text-decoration: none;
 }
 nav a.active {
+  font-weight: 700;
+  box-shadow: inset 3px 0 0 var(--accent);
   background: color-mix(in srgb, var(--accent) 18%, transparent);
 }
 main {

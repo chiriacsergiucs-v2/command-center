@@ -1,4 +1,4 @@
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../../api';
 import { ErrorNotice, errorText, formatTime, Skeleton, useLoad } from './shared';
@@ -111,6 +111,11 @@ export function SessionList() {
   const page = Math.max(1, Math.floor(Number(params.get('page'))) || 1);
   const query = new URLSearchParams([...params].filter(([key, value]) => key !== 'page' && value !== ''));
   const filtered = query.size > 0;
+  // Dates are picked as local days; the server compares instants.
+  const from = query.get('from');
+  const to = query.get('to');
+  if (from) query.set('from', new Date(`${from}T00:00:00`).toISOString());
+  if (to) query.set('to', new Date(`${to}T23:59:59.999`).toISOString());
   query.set('page', String(page));
   query.set('page_size', String(PAGE_SIZE));
   const list = useLoad<ListResponse>(`/sessions?${query}`);
@@ -125,6 +130,19 @@ export function SessionList() {
     setSelection({ key: listKey, ids });
     setMessage('');
   };
+
+  // Deleting the last rows of the last page leaves the page number past the end.
+  const lastPage = list.data ? Math.max(1, Math.ceil(list.data.total / PAGE_SIZE)) : page;
+  useEffect(() => {
+    if (page <= lastPage) return;
+    setParams(
+      (current) => {
+        current.set('page', String(lastPage));
+        return current;
+      },
+      { replace: true },
+    );
+  }, [page, lastPage, setParams]);
 
   function bulkDone(text: string) {
     setSelection({ key: listKey, ids: [] });

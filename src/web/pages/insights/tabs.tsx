@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../../api';
+import { ConfirmButton } from '../collections/util';
 import { ErrorNotice, errorText, useLoad } from '../sessions/shared';
 import { type Claim, ClaimCard, Loaded, type Source, SourceLink } from './parts';
 
@@ -92,9 +93,7 @@ function EntityList({
                 <span>
                   Merge <strong>{s.loser.name}</strong> ({s.loser.kind}) into <strong>{s.winner.name}</strong> ({s.winner.kind}) — {s.reason}
                 </span>
-                <button type="button" onClick={() => merge(s.winner.id, s.loser.id)}>
-                  Merge
-                </button>
+                <ConfirmButton label="Merge" confirmLabel="Merge (cannot be undone)" onConfirm={() => merge(s.winner.id, s.loser.id)} />
               </li>
             ))}
           </ul>

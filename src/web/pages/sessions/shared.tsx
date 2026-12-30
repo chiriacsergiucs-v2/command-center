@@ -26,7 +26,8 @@ export function useLoad<T>(path: string) {
 
 export function Skeleton({ rows = 4 }: { rows?: number }) {
   return (
-    <div role="status" aria-label="Loading" className="skeleton">
+    <div role="status" className="skeleton">
+      <span className="visually-hidden">Loading…</span>
       {Array.from({ length: rows }, (_, i) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: identical static placeholders
         <div key={i} />

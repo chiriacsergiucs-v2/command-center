@@ -115,6 +115,15 @@ const instructions = (id) =>
   `\`node ~/.claude/command-center/command-center.mjs publish --session ${id}\`. ` +
   `If the user did not mean to end this session, run \`node ~/.claude/command-center/command-center.mjs dismiss --session ${id}\`.`;
 
+/** A state directory that cannot be written must not stop the hook. */
+function remember(id, patch) {
+  try {
+    writeState(id, patch);
+  } catch (error) {
+    console.error(`command-center: cannot save session state: ${error.message}`);
+  }
+}
+
 /** Never fails the session: a broken hook input or state file is ignored. */
 function hook() {
   let input;
@@ -128,11 +137,11 @@ function hook() {
   const state = readState(id);
 
   if (input.hook_event_name === 'UserPromptSubmit' && ENDING.test(input.prompt ?? '')) {
-    writeState(id, { requested: Date.now(), reminded: false });
+    remember(id, { requested: Date.now(), reminded: false });
     console.log(instructions(id)); // plain stdout is added to Claude's context
   } else if (input.hook_event_name === 'Stop' && state.requested && !state.reminded && !input.stop_hook_active) {
     // Once per request, so a question to the user or a server that is down cannot loop.
-    writeState(id, { reminded: true });
+    remember(id, { reminded: true });
     console.log(JSON.stringify({ decision: 'block', reason: `This session is not published yet. ${instructions(id)}` }));
   } else if (input.hook_event_name === 'SessionEnd' && (!state.published || state.requested)) {
     console.error(`command-center: session ${id} ended without publishing its latest state. Resume it and run /publish-session.`);
