@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { evaluateCondition, VARIABLE_NAME, withDefaults } from '../../../shared/compose.js';
 import type { Component, ComponentKind, Variable } from '../../../shared/prompts.js';
 import { api } from '../../api';
@@ -261,7 +261,17 @@ export function VariableList({ variables, onChange }: { variables: Variable[]; o
   );
 }
 
-export function Composer({ promptId, version, onSaved }: { promptId: string; version: Version; onSaved: (v: Version) => void }) {
+export function Composer({
+  promptId,
+  version,
+  onSaved,
+  onDirty,
+}: {
+  promptId: string;
+  version: Version;
+  onSaved: (v: Version) => void;
+  onDirty: (dirty: boolean) => void;
+}) {
   const [components, setComponents] = useState<Component[]>(version.components);
   const [variables, setVariables] = useState<Variable[]>(version.variables);
   const [summary, setSummary] = useState('');
@@ -269,6 +279,7 @@ export function Composer({ promptId, version, onSaved }: { promptId: string; ver
   const lib = useLibrary(components);
   const action = useAction();
   const dirty = JSON.stringify([components, variables]) !== JSON.stringify([version.components, version.variables]);
+  useEffect(() => onDirty(dirty), [dirty, onDirty]);
   const shared: Shared = { lib, all: flatten(components), promptId, scope: withDefaults({}, variables) };
   const save = () =>
     void action.run(async () => {

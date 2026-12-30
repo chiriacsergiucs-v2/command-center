@@ -62,7 +62,17 @@ function DetailsForm({ prompt, onSaved }: { prompt: Prompt; onSaved: (p: Prompt)
 }
 
 /** Text editor next to a preview of the saved version. */
-function TextPane({ promptId, version, onSaved }: { promptId: string; version: Version; onSaved: (v: Version) => void }) {
+function TextPane({
+  promptId,
+  version,
+  onSaved,
+  onDirty,
+}: {
+  promptId: string;
+  version: Version;
+  onSaved: (v: Version) => void;
+  onDirty: (dirty: boolean) => void;
+}) {
   const [pane, setPane] = useState<'edit' | 'preview'>('edit');
   const components = useMemo<Component[]>(
     () => (version.components.length ? version.components : [{ id: 'body', kind: 'text', text: version.body }]),
@@ -81,7 +91,7 @@ function TextPane({ promptId, version, onSaved }: { promptId: string; version: V
       </div>
       <div className="ps-split">
         <div className={pane === 'edit' ? '' : 'ps-off'}>
-          <TextEditor promptId={promptId} version={version} onSaved={onSaved} />
+          <TextEditor promptId={promptId} version={version} onSaved={onSaved} onDirty={onDirty} />
         </div>
         <div className={pane === 'preview' ? '' : 'ps-off'}>
           <Preview components={components} declared={version.variables} library={lib.library} />
@@ -97,6 +107,9 @@ function Loaded({ initial }: { initial: Detail }) {
   const [detail, setDetail] = useState(initial);
   const [tab, setTab] = useState<(typeof TABS)[number]>(initial.version.components.length ? 'Composer' : 'Text');
   const { prompt, version } = detail;
+  // A new version remounts both panes, so unsaved changes in one block the other.
+  const [textDirty, setTextDirty] = useState(false);
+  const [composerDirty, setComposerDirty] = useState(false);
   const saved = (v: Version) => setDetail((d) => ({ prompt: { ...d.prompt, currentVersion: v.version }, version: v }));
   const id = prompt.id;
   return (
@@ -118,12 +131,18 @@ function Loaded({ initial }: { initial: Detail }) {
       </div>
       {/* Text and Composer stay mounted so unsaved changes survive switching tabs. */}
       <div hidden={tab !== 'Text'}>
-        <TextPane key={version.version} promptId={id} version={version} onSaved={saved} />
+        {composerDirty && <p className="ps-notice">Save or discard your changes on the Composer tab first.</p>}
+        <div inert={composerDirty}>
+          <TextPane key={version.version} promptId={id} version={version} onSaved={saved} onDirty={setTextDirty} />
+        </div>
       </div>
       <div hidden={tab !== 'Composer'}>
-        <Composer key={version.version} promptId={id} version={version} onSaved={saved} />
+        {textDirty && <p className="ps-notice">Save or discard your changes on the Text tab first.</p>}
+        <div inert={textDirty}>
+          <Composer key={version.version} promptId={id} version={version} onSaved={saved} onDirty={setComposerDirty} />
+        </div>
       </div>
-      {tab === 'Versions' && <Versions key={version.version} promptId={id} current={version.version} onSaved={saved} />}
+      {tab === 'Versions' && <Versions key={version.version} promptId={id} current={version.version} unsaved={textDirty || composerDirty} onSaved={saved} />}
       {tab === 'Runs' && <Runs promptId={id} />}
     </div>
   );

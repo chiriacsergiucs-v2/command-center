@@ -51,7 +51,8 @@ function RunForm({ parent, state, onDone }: { parent: Execution | null; state: A
       system: String(form.get('system')) || undefined,
       model,
       maxTokens: Number(form.get('maxTokens')),
-      effort: form.get('effort'),
+      // A model without effort has the select disabled, so the form has no value.
+      effort: form.get('effort') ?? undefined,
       thinking: form.get('thinking'),
       ...(temperature && info?.temperature ? { temperature: Number(temperature) } : {}),
       ...(parent ? { parentExecutionId: parent.id } : {}),

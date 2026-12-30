@@ -54,6 +54,14 @@ export function postprocessingModules(db: Db): Module[] {
       return { kind: step.kind, config, usesAi: stepUsesAi(step.kind, config) };
     });
     db.transaction(() => {
+      // Records are owned by step id, so a step that is saved again keeps its own: first an identical one, then one of the same kind.
+      const old = create ? [] : postSteps(db, id);
+      const take = (match: (o: (typeof old)[number]) => boolean) => {
+        const at = old.findIndex(match);
+        return at < 0 ? undefined : old.splice(at, 1)[0]!.id;
+      };
+      const same = steps.map((step) => take((o) => o.kind === step.kind && JSON.stringify(o.config) === JSON.stringify(step.config)));
+      const ids = steps.map((step, i) => same[i] ?? take((o) => o.kind === step.kind) ?? newId());
       if (create) {
         db.prepare("INSERT INTO pipelines (id, name, stage, trigger, enabled, created_at, updated_at) VALUES (?,?,'post',?,?,?,?)").run(
           id,
@@ -75,7 +83,7 @@ export function postprocessingModules(db: Db): Module[] {
         db.prepare('DELETE FROM pipeline_steps WHERE pipeline_id = ?').run(id);
       }
       const insert = db.prepare('INSERT INTO pipeline_steps (id, pipeline_id, position, kind, config_json, uses_ai) VALUES (?,?,?,?,?,?)');
-      for (const [i, step] of steps.entries()) insert.run(newId(), id, i, step.kind, JSON.stringify(step.config), Number(step.usesAi));
+      for (const [i, step] of steps.entries()) insert.run(ids[i], id, i, step.kind, JSON.stringify(step.config), Number(step.usesAi));
       audit(db, actor, create ? 'pipeline.create' : 'pipeline.update', 'pipeline', id);
     })();
     return toPipeline(row(id));

@@ -32,7 +32,18 @@ function Compare({ promptId, from, to }: { promptId: string; from: number; to: n
   );
 }
 
-export function Versions({ promptId, current, onSaved }: { promptId: string; current: number; onSaved: (v: Version) => void }) {
+export function Versions({
+  promptId,
+  current,
+  unsaved,
+  onSaved,
+}: {
+  promptId: string;
+  current: number;
+  /** A rollback would drop unsaved changes of the Text or Composer tab. */
+  unsaved: boolean;
+  onSaved: (v: Version) => void;
+}) {
   const list = useLoad<{ versions: Entry[] }>(`/prompts/${promptId}/versions?at=${current}`);
   const [from, setFrom] = useState(Math.max(1, current - 1));
   const [to, setTo] = useState(current);
@@ -58,6 +69,7 @@ export function Versions({ promptId, current, onSaved }: { promptId: string; cur
     <div>
       <ErrorNote error={list.error} retry={list.reload} />
       <ErrorNote error={action.error} />
+      {unsaved && <p className="ps-notice">Save or discard your unsaved changes before rolling back.</p>}
       {blocked !== null && (
         // biome-ignore lint/a11y/useSemanticElements: an inline confirmation group, not a set of form fields, so <fieldset> does not fit
         <div className="card ps-notice" role="group" aria-label="Confirm unlock">
@@ -94,7 +106,7 @@ export function Versions({ promptId, current, onSaved }: { promptId: string; cur
               <Confirm
                 question={`Roll back to v${v.version}? A new version is created.`}
                 confirmLabel="Roll back"
-                disabled={action.busy}
+                disabled={action.busy || unsaved}
                 onConfirm={() => rollback(v.version, false)}
               >
                 Roll back
