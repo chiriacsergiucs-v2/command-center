@@ -1,4 +1,4 @@
-import { type FormEvent, type ReactNode, useMemo, useRef, useState } from 'react';
+import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { type DiffPart, type ProtectedSpan, SNIPPET_KINDS } from '../../../shared/prompts.js';
 import { api } from '../../api';
 import { Confirm, ErrorNote, label, useAction, useLoad } from './common';
@@ -137,7 +137,17 @@ const MODES: [Mode, string][] = [
   ['snippet', 'Extract as snippet'],
 ];
 
-export function TextEditor({ promptId, version, onSaved }: { promptId: string; version: Version; onSaved: (v: Version) => void }) {
+export function TextEditor({
+  promptId,
+  version,
+  onSaved,
+  onDirty,
+}: {
+  promptId: string;
+  version: Version;
+  onSaved: (v: Version) => void;
+  onDirty: (dirty: boolean) => void;
+}) {
   const shownBody = useMemo(() => version.body.replace(/\r\n?/g, '\n'), [version.body]);
   const [draft, setDraft] = useState(shownBody);
   const [summary, setSummary] = useState('');
@@ -163,6 +173,7 @@ export function TextEditor({ promptId, version, onSaved }: { promptId: string; v
 
   const composed = version.components.length > 0;
   const dirty = draft !== shownBody;
+  useEffect(() => onDirty(dirty), [dirty, onDirty]);
   const start = storedOffset(version.body, selection.start);
   const end = storedOffset(version.body, selection.end);
   const selected = !dirty && end > start;

@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { fakeAnthropic } from '../tests/ai/fake-anthropic.ts';
+import { fakeAnthropic, MODELS } from '../tests/ai/fake-anthropic.ts';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const require = createRequire(path.join(execFileSync('npm', ['root', '-g'], { encoding: 'utf8' }).trim(), '/'));
@@ -17,6 +17,8 @@ const PORT = 4300 + Math.floor(Math.random() * 500);
 
 if (!process.env.E2E_SKIP_BUILD) execFileSync('pnpm', ['build'], { cwd: root, stdio: 'inherit' });
 
+// A model without effort support.
+MODELS.push('claude-haiku-4-5');
 const fake = await fakeAnthropic();
 fake.state.responder = () => ({ chunks: ['The fake model ', 'says hello.'] });
 
@@ -219,6 +221,59 @@ async function workflow(browser, width) {
     await nav('Execution');
     await page.getByRole('row').filter({ hasText: 'Greeting' }).filter({ hasText: 'succeeded' }).waitFor();
     await fits('execution history');
+
+    const tab = (name) => page.getByRole('group', { name: 'View' }).getByRole('button', { name, exact: true }).click();
+    /** A click that the page may refuse. */
+    const attempt = (locator) => locator.click({ timeout: 2000 }).catch(() => {});
+    const newPrompt = async (title) => {
+      await nav('Prompts');
+      await page.getByLabel('New prompt title').fill(title);
+      await button('Create').click();
+      await editor.fill('Keep this line.');
+      await button('Save new version').click();
+      await see('Select text to lock');
+    };
+
+    step('an unsaved composition survives a lock on the Text tab');
+    await newPrompt('Composed draft');
+    await tab('Composer');
+    await button('Start composing from its text').click();
+    await button('Save new version').click();
+    await button('Save new version').waitFor({ state: 'hidden' });
+    const component = page.getByLabel('Component text');
+    await component.fill('Unsaved composition.');
+    await tab('Text');
+    await editor.focus();
+    await page.keyboard.press('Control+a');
+    await attempt(button('Keep unchanged'));
+    await attempt(button('Apply'));
+    await page.waitForTimeout(500);
+    await tab('Composer');
+    if ((await component.inputValue()) !== 'Unsaved composition.') problems.push('locking text dropped the unsaved composition');
+    await tab('Versions');
+    await button('Roll back').first().waitFor();
+    if (await button('Roll back').first().isEnabled()) problems.push('rollback is offered while the composition is unsaved');
+    await fits('unsaved composition');
+
+    step('an unsaved text survives a save on the Composer tab');
+    await newPrompt('Text draft');
+    await editor.fill('Unsaved text.');
+    await tab('Composer');
+    await attempt(button('Start composing from its text'));
+    await attempt(button('Save new version'));
+    await page.waitForTimeout(500);
+    await tab('Text');
+    if ((await editor.inputValue()) !== 'Unsaved text.') problems.push('a composer save dropped the unsaved text');
+    await fits('unsaved text');
+
+    step('run a model without effort support');
+    await nav('Execution');
+    await page.getByRole('combobox', { name: /^Model/ }).selectOption('claude-haiku-4-5');
+    await page.locator('select[name="effort"]:disabled').waitFor();
+    await page.getByLabel('Input').fill('No effort, please.');
+    await button('Run').click();
+    await page.waitForURL(/\/execution\/[^/]+$/);
+    await see('The fake model says hello.');
   } catch (e) {
     problems.push(`at ${page.url()}: ${e.message}`);
     console.log(
