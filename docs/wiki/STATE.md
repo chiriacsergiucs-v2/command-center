@@ -8,6 +8,8 @@ or an ADR is linked, not copied.
 - Decisions: [`docs/decisions.md`](../decisions.md).
 - Agent tooling uses free tools only (user, 2026-12-30): this wiki instead of a hosted memory server, and no
   Supercompress, which sends session content to a paid service.
+- Checks cover only what a change affects (user, 2026-12-30): `pnpm check`. Files that tests reach without importing them
+  are listed in `vitest.config.ts` (`forceRerunTriggers`).
 
 ## Failed approaches
 
