@@ -56,6 +56,35 @@ test('R-10.1, R-10.4: ingest and execution pipelines run once per revision; a ma
   expect(t.rows("SELECT body FROM knowledge_records WHERE kind = 'follow_up'")).toHaveLength(1);
 });
 
+test('R-10.4: saving a pipeline again keeps its records: none duplicated, none reopened', async () => {
+  const t = await quiet();
+  const follow = { kind: 'follow_ups' };
+  const record = { kind: 'create_record', config: { text: 'Seen {{title}}' } };
+  const id = await pipeline(t, 'notes', 'manual', [follow, record]);
+  const sessionId = await t.ingest('s1', [{ role: 'user', content: 'TODO: order the parts' }]);
+  const run = async () => {
+    expect((await t.call(`/api/postprocessing/pipelines/${id}/run`, 'POST', { sessionId })).status).toBe(202);
+    await t.drain();
+  };
+  const stored = () => t.rows('SELECT kind, body, status FROM knowledge_records ORDER BY kind, body');
+  await run();
+  t.db.prepare("UPDATE knowledge_records SET status = 'resolved' WHERE kind = 'follow_up'").run();
+  const before = stored();
+  const save = async (steps: unknown[]) => {
+    const res = await t.call(`/api/postprocessing/pipelines/${id}`, 'PUT', { name: 'renamed', trigger: 'manual', steps });
+    expect(res.status, res.text).toBe(200);
+  };
+
+  await save([follow, record]);
+  await run();
+  expect(stored()).toEqual(before);
+
+  // Reordered, with a step added in front.
+  await save([{ kind: 'summarise' }, record, follow]);
+  await run();
+  expect(stored().filter((r) => r.kind !== 'summary')).toEqual(before);
+});
+
 test('R-10.2: a pipeline that triggers a prompt cannot trigger itself for ever', async () => {
   const t = await quiet();
   const promptId = await prompt(t, 'Again', 'Continue the work');
