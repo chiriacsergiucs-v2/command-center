@@ -4,7 +4,7 @@ info:
   version: 0.1.0
   description: >-
     Token-authenticated endpoints: session ingestion, publishing with required fields, item writing.
-    All share 120 requests per minute per token. Other endpoints are in api.md.
+    All share 120 requests per minute per token; 20 failed token checks per minute per address also answer 429. Other endpoints are in api.md.
 servers:
   - url: http://localhost:3000
 paths:
@@ -273,7 +273,7 @@ components:
           type: array
           maxItems: 50
           default: []
-          description: Replaces the session's tags when a new revision is stored.
+          description: Replaces the tags previously set by the source when a new revision is stored; tags added in the web app are kept.
           items: { type: string, minLength: 1, maxLength: 60 }
         metadata:
           type: [object, 'null']

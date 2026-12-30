@@ -32,7 +32,7 @@ export function ruleModules(db: Db, ai: AiProvider): Module[] {
   app.get('/:id', (c) => c.json(getRule(db, c.req.param('id'))));
   app.put('/:id', async (c) => {
     const id = c.req.param('id');
-    const body = (await c.req.json()) as { version?: unknown };
+    const body = z.looseObject({ version: z.unknown().optional() }).parse(await c.req.json());
     const version = z.number().int().optional().parse(body.version);
     updateRule(db, id, ruleSchema.parse(body), c.get('userId'), version);
     return c.json(getRule(db, id));

@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { Readable } from 'node:stream';
 import argon2 from 'argon2';
 import { Hono } from 'hono';
 import { z } from 'zod';
@@ -16,6 +17,8 @@ import { rateLimiter } from '../rate-limit.js';
 const KEEP = 14;
 const PASSWORD_TRIES = 10;
 const BACKUP_NAME = /^app-\d{8}-\d{6}(-\d+)?\.db$/;
+/** Whole database copies kept next to the live one by restore and upgrades. */
+const COPY_NAME = /^app\.db\.(before-restore-|before-migrate-|restoring)/;
 const backupDir = () => path.join(config.dataDir, 'backups');
 
 /** Never exported: credentials, derived search tables and internal bookkeeping. */
@@ -37,7 +40,11 @@ export function createBackup(db: Db): string {
   const stamp = now().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
   let name = `app-${stamp}.db`;
   for (let i = 1; fs.existsSync(path.join(backupDir(), name)); i++) name = `app-${stamp}-${i}.db`;
-  db.prepare('VACUUM INTO ?').run(path.join(backupDir(), name));
+  // Written under another name first: a partial file must never count as a backup.
+  const partial = path.join(backupDir(), `${name}.tmp`);
+  fs.rmSync(partial, { force: true });
+  db.prepare('VACUUM INTO ?').run(partial);
+  fs.renameSync(partial, path.join(backupDir(), name));
   for (const old of listBackups().slice(KEEP)) fs.rmSync(path.join(backupDir(), old.name));
   return name;
 }
@@ -53,6 +60,12 @@ export function listBackups(): { name: string; size: number; createdAt: string }
       const stat = fs.statSync(path.join(backupDir(), name));
       return { name, size: stat.size, createdAt: stat.mtime.toISOString() };
     });
+}
+
+export function removeDatabaseCopies(): void {
+  if (fs.existsSync(backupDir())) fs.rmSync(backupDir(), { recursive: true, force: true });
+  if (!fs.existsSync(config.dataDir)) return;
+  for (const file of fs.readdirSync(config.dataDir)) if (COPY_NAME.test(file)) fs.rmSync(path.join(config.dataDir, file), { force: true });
 }
 
 export function exportAll(db: Db): Record<string, unknown> {
@@ -110,7 +123,9 @@ export function dataModules(db: Db): Module[] {
     audit(db, c.get('userId'), 'data.backup_download', 'backup', name);
     c.header('content-type', 'application/octet-stream');
     c.header('content-disposition', `attachment; filename="${name}"`);
-    return c.body(fs.readFileSync(file));
+    c.header('content-length', String(fs.statSync(file).size));
+    // Streamed: the file can be large and reading it at once would stall every request.
+    return c.body(Readable.toWeb(fs.createReadStream(file)) as ReadableStream);
   });
   app.post('/delete-all', async (c) => {
     const body = z.object({ confirm: z.literal('DELETE'), password: z.string().max(200) }).parse(await c.req.json());
@@ -119,7 +134,7 @@ export function dataModules(db: Db): Module[] {
     cancelBatches(db);
     deleteAllData(db, c.get('userId'));
     // Backups hold the same data, so a full deletion removes them too.
-    for (const backup of listBackups()) fs.rmSync(path.join(backupDir(), backup.name));
+    removeDatabaseCopies();
     return c.json({ ok: true });
   });
   app.get('/audit', (c) => {

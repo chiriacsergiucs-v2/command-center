@@ -386,3 +386,15 @@ export function usedBy(db: Db, refId: string): { id: string; title: string }[] {
     )
     .all(refId, refId, `{{snippet:${refId}}}`, `{{snippet:${refId}}}`) as { id: string; title: string }[];
 }
+
+/** Rules, pipelines and component groups that would fail or silently skip a step without this snippet or prompt. */
+export function assertNotReferenced(db: Db, refId: string, what: 'Snippet' | 'Prompt'): void {
+  const users = db
+    .prepare(
+      `SELECT 'rule' AS kind, r.name FROM rules r JOIN rule_actions a ON a.rule_id = r.id WHERE instr(a.config_json, @ref) > 0
+       UNION SELECT 'pipeline', p.name FROM pipelines p JOIN pipeline_steps s ON s.pipeline_id = p.id WHERE instr(s.config_json, @ref) > 0
+       UNION SELECT 'group', g.title FROM component_groups g WHERE instr(g.components_json, @ref) > 0`,
+    )
+    .all({ ref: `"${refId}"` }) as { kind: string; name: string }[];
+  if (users.length) throw new AppError(409, `${what} is used by ${users.map((u) => `${u.kind} "${u.name}"`).join(', ')}`, { references: users });
+}

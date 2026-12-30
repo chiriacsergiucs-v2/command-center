@@ -149,6 +149,22 @@ export function runManually(db: Db, pipelineId: string, sessionId: string): stri
   })();
 }
 
+/** Runs skipped for a missing key, latest per pipeline and session revision, are queued again. */
+export function resumeWaitingPipelines(db: Db): void {
+  const waiting = db
+    .prepare(
+      `SELECT r.pipeline_id AS pipelineId, r.session_id AS sessionId, r.session_revision AS revision, r.run_no AS runNo
+       FROM pipeline_runs r
+       JOIN pipelines p ON p.id = r.pipeline_id AND p.enabled = 1
+       JOIN sessions s ON s.id = r.session_id AND s.current_revision = r.session_revision AND s.deleted_at IS NULL
+       WHERE r.status = 'skipped' AND instr(r.error, ?) > 0
+         AND NOT EXISTS (SELECT 1 FROM pipeline_runs n WHERE n.pipeline_id = r.pipeline_id AND n.session_id = r.session_id
+           AND n.session_revision = r.session_revision AND n.run_no > r.run_no)`,
+    )
+    .all(WAITING) as { pipelineId: string; sessionId: string; revision: number; runNo: number }[];
+  for (const run of waiting) queueRun(db, run.pipelineId, { id: run.sessionId, revision: run.revision }, run.runNo + 1);
+}
+
 function finish(db: Db, runId: string, status: 'succeeded' | 'failed' | 'skipped', error: string | null): void {
   db.prepare('UPDATE pipeline_runs SET status = ?, error = ?, finished_at = ? WHERE id = ?').run(status, error, now(), runId);
 }
@@ -175,7 +191,7 @@ const listFromModel = async (env: ActionEnv, task: string) =>
 
 const records = (env: ActionEnv, kind: RecordKind, list: z.infer<typeof items>, data: object = {}) => writeRecords(env, kind, list, data);
 
-const FOLLOW_UP = /^\s*(?:[-*]\s*)?(?:todo|follow[- ]?up|next steps?|action item)\b[:\s-]*(.+)$/i;
+const FOLLOW_UP = /^\s*(?:[-*]\s*)?(?:todo|follow[- ]?up|next steps?|action item)\b[:\s-]*([^:\s-].*)$/i;
 
 const actionStep = async (env: ActionEnv, action: Action): Promise<Planned> => {
   const apply: Apply = await prepare(env, action);
@@ -228,7 +244,7 @@ async function plan(ctx: Context, step: PostStep): Promise<Planned> {
         c.mode === 'ai'
           ? await listFromModel(env, 'List the follow-up actions this conversation calls for, each with its exact supporting quote.')
           : session.messages
-              .flatMap((m) => m.content.split('\n'))
+              .flatMap((m) => m.content.split(/\r?\n/))
               .flatMap((line) => {
                 const match = FOLLOW_UP.exec(line);
                 return match ? [{ text: match[1]!.trim().slice(0, 4000), quote: line.trim().slice(0, 2000) }] : [];
@@ -349,7 +365,8 @@ async function run(db: Db, ai: AiProvider, job: Job): Promise<void> {
         | { r: number }
         | undefined;
       if (current?.r !== row.session_revision) return finish(db, runId, 'skipped', 'superseded by a newer session revision');
-      for (const { apply, env } of planned) apply({ ...env, job, trigger: () => 'not available in pipelines' });
+      const written = new Set<string>();
+      for (const { apply, env } of planned) apply({ ...env, job, written, trigger: () => 'not available in pipelines' });
       if (outcome.refused) reasons.push('recursion guard: loop or depth limit reached');
       finish(db, runId, outcome.refused ? 'failed' : reasons.length ? 'skipped' : 'succeeded', [...new Set(reasons)].join('; ') || null);
     })();

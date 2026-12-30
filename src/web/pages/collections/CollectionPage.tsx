@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import type { Collection, Item, ItemFilter } from '../../../shared/collections';
 import { api } from '../../api';
@@ -47,6 +47,15 @@ export function CollectionPage() {
   return <Loadable load={collection}>{(c) => <Items key={c.id} collection={c} />}</Loadable>;
 }
 
+function useDebounced(value: string, ms: number): string {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(value), ms);
+    return () => clearTimeout(timer);
+  }, [value, ms]);
+  return settled;
+}
+
 function Items({ collection }: { collection: Collection }) {
   const base = `/collections/${collection.id}`;
   const [params, setParams] = useSearchParams();
@@ -56,6 +65,7 @@ function Items({ collection }: { collection: Collection }) {
   const [q, setQ] = useState('');
   const [reviewed, setReviewed] = useState('');
   const [offset, setOffset] = useState(0);
+  const search = useDebounced(q, 250);
   const [viewId, setViewId] = useState('');
   const [viewName, setViewName] = useState('');
   const [error, setError] = useState('');
@@ -84,13 +94,18 @@ function Items({ collection }: { collection: Collection }) {
   const query = new URLSearchParams({ sort: config.sort, dir: config.dir });
   if (filters.length) query.set('filters', JSON.stringify(filters));
   if (status) query.set('status', status);
-  if (q) query.set('q', q);
+  if (search) query.set('q', search);
   if (reviewed) query.set('reviewed', reviewed);
   const exportQuery = query.toString();
   if (config.groupBy) query.set('groupBy', config.groupBy);
   query.set('limit', String(LIMIT));
   query.set('offset', String(offset));
   const result = useLoad<Result>(`${base}/items?${query.toString()}`);
+  // Deleting the last item of the last page leaves the offset past the end.
+  const total = result.data?.total;
+  useEffect(() => {
+    if (total !== undefined && offset > 0 && offset >= total) setOffset(Math.max(0, Math.floor((total - 1) / LIMIT) * LIMIT));
+  }, [total, offset]);
 
   const change = (patch: Partial<Config>) => {
     setConfig((c) => ({ ...c, ...patch }));

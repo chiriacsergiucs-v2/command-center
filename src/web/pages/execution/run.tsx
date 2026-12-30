@@ -181,7 +181,7 @@ function RunForm({ parent, state, onDone }: { parent: Execution | null; state: A
             {turn.live.running ? 'Running…' : 'Run'}
           </button>
         </div>
-        <ErrorNote error={models.data?.error ?? prompts.error ?? models.error} />
+        <ErrorNote error={models.data?.error ?? prompts.error ?? models.error ?? pipelines.error} />
       </form>
       <LiveOutput live={turn.live} onStop={turn.stop} />
       {turn.live.result && (

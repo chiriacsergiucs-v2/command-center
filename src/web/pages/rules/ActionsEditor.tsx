@@ -105,7 +105,14 @@ function Values({
                 }}
               />
             </label>
-            <button type="button" onClick={() => onChange(Object.fromEntries(Object.entries(values).filter(([k]) => k !== key)))}>
+            <button
+              type="button"
+              onClick={() => {
+                const { [key]: _removed, ...kept } = raw;
+                setRaw(kept);
+                onChange(Object.fromEntries(Object.entries(values).filter(([k]) => k !== key)));
+              }}
+            >
               Remove {field?.label ?? key}
             </button>
           </div>

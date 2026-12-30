@@ -89,7 +89,8 @@ export async function submitBatch(db: Db, key: string, call: ModelCall, jobId: s
     fit = preflight(db, call, BATCH_FACTOR);
   } catch (e) {
     // Pending reservations are far above what batches usually cost: wait for them instead of skipping the work.
-    if (e instanceof AiBlocked && pendingBatchMicros(db) > 0) throw new Deferred(RECHECK_MS, 'waiting for pending batches to free the budget');
+    if (e instanceof AiBlocked && e.message.includes('Monthly spend limit') && pendingBatchMicros(db) > 0)
+      throw new Deferred(RECHECK_MS, 'waiting for pending batches to free the budget');
     throw e;
   }
   const { key: apiKey, maxTokens, worstCase } = fit;
@@ -141,7 +142,15 @@ export async function pollBatches(db: Db): Promise<void> {
     } catch (e) {
       // Gone, or made with a key of another workspace.
       if (expired || (row.batch_id && e instanceof Anthropic.NotFoundError)) charge(db, row);
-      else console.error('batch poll failed', describe(e).message);
+      else {
+        console.error('batch poll failed', describe(e).message);
+        // Shown under Settings, Failures, on the job that waits for this answer.
+        db.prepare("UPDATE jobs SET last_error = ?, updated_at = ? WHERE id = ? AND status = 'queued'").run(
+          `Batch check failed: ${describe(e).message}`,
+          now(),
+          row.job_id,
+        );
+      }
     }
   }
 }

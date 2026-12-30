@@ -33,9 +33,13 @@ export async function apiStream(path: string, body: unknown, onEvent: (event: st
   }
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
   let buffer = '';
+  let finished = false;
   for (;;) {
     const { value, done } = await reader.read();
-    if (done) return;
+    if (done) {
+      if (!finished) throw new ApiError(502, 'The connection ended before the run finished');
+      return;
+    }
     buffer += value;
     const blocks = buffer.split('\n\n');
     buffer = blocks.pop()!;
@@ -47,6 +51,7 @@ export async function apiStream(path: string, body: unknown, onEvent: (event: st
           .map((l) => l.slice(name.length + 2))
           .join('\n');
       const data = field('data');
+      if (field('event') === 'done') finished = true;
       if (data) onEvent(field('event'), JSON.parse(data));
     }
   }

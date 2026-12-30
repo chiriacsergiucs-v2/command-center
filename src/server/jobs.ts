@@ -82,11 +82,23 @@ export function recoverStaleJobs(db: Db): number {
   return db.transaction(() => {
     const dead = db
       .prepare(
-        `UPDATE jobs SET status = 'dead', lease_until = NULL, last_error = 'Interrupted with no attempts left', updated_at = ? WHERE ${stale} AND attempts >= max_attempts`,
+        `UPDATE jobs SET status = 'dead', lease_until = NULL, last_error = 'Interrupted with no attempts left', updated_at = ? WHERE ${stale} AND attempts >= max_attempts
+         RETURNING id`,
       )
-      .run(now(), cutoff).changes;
-    return dead + db.prepare(`UPDATE jobs SET status = 'queued', lease_until = NULL, updated_at = ? WHERE ${stale}`).run(now(), cutoff).changes;
+      .all(now(), cutoff) as { id: string }[];
+    for (const { id } of dead) failRuns(db, id);
+    return dead.length + db.prepare(`UPDATE jobs SET status = 'queued', lease_until = NULL, updated_at = ? WHERE ${stale}`).run(now(), cutoff).changes;
   })();
+}
+
+/** A dead job's handler never ran to the end: its runs must not stay "running". */
+function failRuns(db: Db, jobId: string): void {
+  for (const table of ['rule_runs', 'pipeline_runs']) {
+    db.prepare(
+      `UPDATE ${table} SET status = 'failed', error = 'Interrupted with no attempts left', finished_at = ?
+       WHERE status IN ('queued','running') AND id = (SELECT json_extract(payload_json, '$.runId') FROM jobs WHERE id = ?)`,
+    ).run(now(), jobId);
+  }
 }
 
 export function retryJob(db: Db, id: string): boolean {
@@ -141,7 +153,12 @@ export function createWorker(db: Db, handlers: Partial<Record<JobType, JobHandle
     };
     const startedAt = now();
     const heartbeat = setInterval(() => {
-      db.prepare('UPDATE jobs SET lease_until = ? WHERE id = ?').run(new Date(Date.now() + LEASE_MS).toISOString(), job.id);
+      try {
+        db.prepare('UPDATE jobs SET lease_until = ? WHERE id = ?').run(new Date(Date.now() + LEASE_MS).toISOString(), job.id);
+      } catch (e) {
+        // A throw here would end the process; the next beat tries again.
+        console.error('heartbeat failed', (e as Error).message);
+      }
     }, HEARTBEAT_MS);
     let error: unknown;
     try {

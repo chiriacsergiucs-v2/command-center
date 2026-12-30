@@ -8,7 +8,20 @@ import { AppError, notFound } from '../errors.js';
 import { ftsQuery, removeDoc } from '../search.js';
 import * as s from './schemas.js';
 import { carrySpans, diffParts } from './spans.js';
-import { assembleVersion, createPrompt, getVersion, indexPrompt, library, type PromptRow, promptRow, saveVersion, setTags, toPrompt, usedBy } from './store.js';
+import {
+  assembleVersion,
+  assertNotReferenced,
+  createPrompt,
+  getVersion,
+  indexPrompt,
+  library,
+  type PromptRow,
+  promptRow,
+  saveVersion,
+  setTags,
+  toPrompt,
+  usedBy,
+} from './store.js';
 import { exportFile, exportPrompts, importPrompts } from './transfer.js';
 
 const versionNumber = z.coerce.number().int().min(1);
@@ -119,6 +132,7 @@ export function promptRoutes(db: Db) {
     const users = usedBy(db, promptId);
     if (users.length) throw new AppError(409, 'Prompt is nested in other prompts', { usedBy: users });
     db.transaction(() => {
+      assertNotReferenced(db, promptId, 'Prompt');
       db.prepare('DELETE FROM prompts WHERE id = ?').run(promptId);
       removeDoc(db, 'prompt', promptId);
       audit(db, c.get('userId'), 'prompt.delete', 'prompt', promptId);

@@ -1,0 +1,39 @@
+import { useState } from 'react';
+
+/** Asks before an action that would drop unsaved edits. Render `prompt` near the control that triggers it. */
+export function useDiscardGuard(dirty: boolean) {
+  const [pending, setPending] = useState<{ run: () => void } | null>(null);
+  const guard = (run: () => void) => (dirty ? setPending({ run }) : run());
+  const prompt = pending && (
+    // biome-ignore lint/a11y/useSemanticElements: an inline confirmation group, not a set of form fields, so <fieldset> does not fit
+    <div className="toolbar" role="group" aria-label="Discard unsaved changes">
+      <span>You have unsaved changes.</span>
+      <button
+        type="button"
+        className="danger"
+        onClick={() => {
+          setPending(null);
+          pending.run();
+        }}
+      >
+        Discard changes
+      </button>
+      {/* biome-ignore lint/a11y/noAutofocus: focus moves to the confirmation the user just asked for */}
+      <button type="button" autoFocus onClick={() => setPending(null)}>
+        Keep editing
+      </button>
+    </div>
+  );
+  return { guard, prompt };
+}
+
+/** For two-step confirmations: focus goes back to the button that opened one, once it is back. */
+export function useReturnFocus() {
+  const [returning, setReturning] = useState(false);
+  const ref = (button: HTMLButtonElement | null) => {
+    if (!button || !returning) return;
+    setReturning(false);
+    button.focus();
+  };
+  return { ref, returnFocus: () => setReturning(true) };
+}

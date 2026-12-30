@@ -1,6 +1,7 @@
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useEffect, useState } from 'react';
 import { SNIPPET_KINDS, type SnippetKind, type Variable } from '../../../shared/prompts.js';
 import { api } from '../../api';
+import { useDiscardGuard } from '../../discard';
 import { Confirm, ErrorNote, label, useAction, useLoad, when } from './common';
 import { VariableList } from './composer';
 import type { Snippet } from './types';
@@ -43,12 +44,26 @@ function History({ snippet, onRolledBack }: { snippet: Snippet; onRolledBack: (s
   );
 }
 
-function Form({ initial, onSaved, onClose }: { initial: Snippet | null; onSaved: (s: Snippet | null) => void; onClose: () => void }) {
+function Form({
+  initial,
+  onSaved,
+  onClose,
+  onDirty,
+}: {
+  initial: Snippet | null;
+  onSaved: (s: Snippet | null) => void;
+  onClose: () => void;
+  onDirty: (dirty: boolean) => void;
+}) {
   const [kind, setKind] = useState<SnippetKind>(initial?.kind ?? 'instruction');
   const [title, setTitle] = useState(initial?.title ?? '');
   const [body, setBody] = useState(initial?.body ?? '');
   const [parameters, setParameters] = useState<Variable[]>(initial?.parameters ?? []);
   const action = useAction();
+  const dirty =
+    JSON.stringify([kind, title, body, parameters]) !==
+    JSON.stringify([initial?.kind ?? 'instruction', initial?.title ?? '', initial?.body ?? '', initial?.parameters ?? []]);
+  useEffect(() => onDirty(dirty), [dirty, onDirty]);
   const found = [...new Set([...body.matchAll(/\{\{\s*([A-Za-z_]\w{0,63})\s*\}\}/g)].map((m) => m[1]!))].filter((n) => !parameters.some((p) => p.name === n));
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -125,7 +140,10 @@ export function SnippetsPage() {
   const [kind, setKind] = useState('');
   const [editing, setEditing] = useState<Snippet | 'new' | null>(null);
   const list = useLoad<{ snippets: Snippet[] }>(`/snippets?${new URLSearchParams({ q, kind })}`);
+  const [dirty, setDirty] = useState(false);
+  const discard = useDiscardGuard(dirty);
   const saved = (s: Snippet | null) => {
+    setDirty(false);
     setEditing(s);
     list.reload();
   };
@@ -142,16 +160,23 @@ export function SnippetsPage() {
             </option>
           ))}
         </select>
-        <button type="button" className="primary" onClick={() => setEditing('new')}>
+        <button type="button" className="primary" onClick={() => discard.guard(() => setEditing('new'))}>
           New snippet
         </button>
       </div>
+      {discard.prompt}
       {editing && (
         <Form
           key={editing === 'new' ? 'new' : `${editing.id}@${editing.version}`}
           initial={editing === 'new' ? null : editing}
           onSaved={saved}
-          onClose={() => setEditing(null)}
+          onDirty={setDirty}
+          onClose={() =>
+            discard.guard(() => {
+              setDirty(false);
+              setEditing(null);
+            })
+          }
         />
       )}
       <ErrorNote error={list.error} retry={list.reload} />
@@ -167,10 +192,12 @@ export function SnippetsPage() {
             <pre className="ps-text ps-clip">{s.body}</pre>
             <button
               type="button"
-              onClick={() => {
-                setEditing(s);
-                window.scrollTo(0, 0);
-              }}
+              onClick={() =>
+                discard.guard(() => {
+                  setEditing(s);
+                  window.scrollTo(0, 0);
+                })
+              }
             >
               Edit
             </button>

@@ -73,7 +73,6 @@ export const sessionExportSchema = z
     }
   });
 
-export type SessionExport = z.input<typeof sessionExportSchema>;
 export type ParsedSessionExport = z.output<typeof sessionExportSchema>;
 
 /** Key-sorted JSON. `content_hash` is the SHA-256 hex of canonicalJson({ session, messages }) as sent. */

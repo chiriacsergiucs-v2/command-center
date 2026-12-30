@@ -32,6 +32,7 @@ import {
   getItem,
   groupItems,
   mergeItems,
+  recomputeDedupeKeys,
   selectItems,
   toCsv,
   updateItem,
@@ -53,6 +54,10 @@ function itemQuery(c: Context): ItemQuery {
 }
 
 export function collectionModules(db: Db, ai: AiProvider): Module[] {
+  // Keys written by an older version, or before the key fields changed, are brought up to date.
+  db.transaction(() => {
+    for (const { id } of db.prepare('SELECT id FROM collections').all() as { id: string }[]) recomputeDedupeKeys(db, getCollection(db, id));
+  })();
   const app = new Hono<AuthEnv>();
   const actor = (c: Context<AuthEnv>) => `user:${c.get('userId')}`;
   const load = (c: Context<AuthEnv>) => getCollection(db, c.req.param('id')!);
@@ -88,15 +93,18 @@ export function collectionModules(db: Db, ai: AiProvider): Module[] {
   app.patch('/:id', async (c) => {
     const current = load(c);
     const next = { ...current, ...collectionPatchSchema.parse(await c.req.json()) };
-    db.prepare('UPDATE collections SET name = ?, description = ?, extraction_instructions = ?, dedupe_key_fields = ?, updated_at = ? WHERE id = ?').run(
-      next.name,
-      next.description ?? null,
-      next.extractionInstructions ?? null,
-      JSON.stringify(next.dedupeKeyFields),
-      now(),
-      current.id,
-    );
-    audit(db, c.get('userId'), 'collection.update', 'collection', current.id);
+    db.transaction(() => {
+      db.prepare('UPDATE collections SET name = ?, description = ?, extraction_instructions = ?, dedupe_key_fields = ?, updated_at = ? WHERE id = ?').run(
+        next.name,
+        next.description ?? null,
+        next.extractionInstructions ?? null,
+        JSON.stringify(next.dedupeKeyFields),
+        now(),
+        current.id,
+      );
+      recomputeDedupeKeys(db, getCollection(db, current.id));
+      audit(db, c.get('userId'), 'collection.update', 'collection', current.id);
+    })();
     return c.json(getCollection(db, current.id));
   });
   app.delete('/:id', (c) => {

@@ -71,7 +71,7 @@ without new activity. `--force` overwrites it.
 Sessions over 2,000 messages or about 8 MB are sent as several `patch` requests. A patch cannot
 shorten a session: to change `--no-tools` on such a session, delete it in the web app and push again.
 
-Changing tags in the web app is undone by the next push that creates a new revision.
+Tags added in the web app are kept. A removed tag that the source sends comes back with the next new revision.
 
 ## Publish before archiving
 

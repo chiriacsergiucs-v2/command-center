@@ -2,6 +2,7 @@ import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom';
 import type { Collection, Item } from '../../../shared/collections';
 import { ApiError, api } from '../../api';
+import { useDiscardGuard } from '../../discard';
 import { cleanValue, FieldInput, formatValue } from './FieldInput';
 import { ConfirmButton, ErrorNote, errorText, send, useLoad } from './util';
 
@@ -109,6 +110,11 @@ export function ItemDrawer({
     (edits.title !== undefined && edits.title !== item?.title) ||
     (edits.status !== undefined && edits.status !== (item?.status ?? ''));
 
+  const unsaved = Object.keys(changed).length > 0 || title !== (item?.title ?? '') || (!isNew && status !== (item?.status ?? ''));
+  const discard = useDiscardGuard(unsaved);
+  // Closing through the element returns focus to what opened the drawer.
+  const close = () => discard.guard(() => dialog.current?.close());
+
   function save(event: FormEvent) {
     event.preventDefault();
     if (isNew) {
@@ -140,19 +146,32 @@ export function ItemDrawer({
   const group = duplicates.data?.groups.find((g) => g.items.some((i) => i.id === itemId));
 
   return (
-    <dialog ref={dialog} className="drawer" aria-label={isNew ? 'New item' : title} onClose={onClose}>
+    <dialog
+      ref={dialog}
+      className="drawer"
+      aria-label={isNew ? 'New item' : title}
+      onClose={onClose}
+      onCancel={(e) => {
+        if (!unsaved) return;
+        e.preventDefault();
+        close();
+      }}
+    >
       <div className="drawer-head">
         <h2>{isNew ? 'New item' : title || 'Item'}</h2>
-        <button type="button" onClick={onClose}>
+        <button type="button" onClick={close}>
           Close
         </button>
       </div>
+      {discard.prompt}
       <ErrorNote error={detail.error} onRetry={detail.reload} />
+      <ErrorNote error={duplicates.error} onRetry={duplicates.reload} />
+      <ErrorNote error={others.error} onRetry={others.reload} />
       {!isNew && !item && !detail.error && <p className="loading">Loading…</p>}
       {item?.mergedIntoId && (
         <p className="ai-notice">
           This item was merged into another.{' '}
-          <button type="button" onClick={() => onOpen(item.mergedIntoId!)}>
+          <button type="button" onClick={() => discard.guard(() => onOpen(item.mergedIntoId!))}>
             Open it
           </button>
         </p>

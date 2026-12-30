@@ -7,7 +7,7 @@ import { type Db, newId, now } from '../db.js';
 import { AppError, notFound } from '../errors.js';
 import { ftsQuery, indexDoc, removeDoc } from '../search.js';
 import * as s from './schemas.js';
-import { checkComposition, flatten, type SnippetRow, toSnippet, usedBy } from './store.js';
+import { assertNotReferenced, checkComposition, flatten, type SnippetRow, toSnippet, usedBy } from './store.js';
 
 export interface SnippetInput {
   kind: SnippetKind;
@@ -138,6 +138,7 @@ export function snippetRoutes(db: Db) {
     const users = usedBy(db, snippetId);
     if (users.length) throw new AppError(409, 'Snippet is used by prompts', { usedBy: users });
     db.transaction(() => {
+      assertNotReferenced(db, snippetId, 'Snippet');
       db.prepare('DELETE FROM snippets WHERE id = ?').run(snippetId);
       removeDoc(db, 'snippet', snippetId);
       audit(db, c.get('userId'), 'snippet.delete', 'snippet', snippetId);

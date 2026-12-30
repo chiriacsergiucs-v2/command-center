@@ -190,7 +190,7 @@ async function runRule(db: Db, ai: AiProvider, job: Job): Promise<void> {
         | { r: number }
         | undefined;
       if (current?.r !== p.revision) return finish(db, row.id, 'skipped', null, 'superseded by a newer session revision');
-      const applyEnv: ApplyEnv = { ...env, job, trigger: (id) => triggerRule(applyEnv, id) };
+      const applyEnv: ApplyEnv = { ...env, job, written: new Set(), trigger: (id) => triggerRule(applyEnv, id) };
       const actions = planned.map(({ kind, apply, skipped }) => (apply ? { kind, ...(apply(applyEnv) as object) } : { kind, skipped }));
       const reasons = [...new Set(planned.flatMap((a) => (a.skipped ? [a.skipped] : [])))];
       const refused = actions.some((a) => 'refused' in a);

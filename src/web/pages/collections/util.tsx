@@ -1,5 +1,6 @@
 import { type ReactNode, useCallback, useEffect, useState } from 'react';
 import { ApiError, api } from '../../api';
+import { useReturnFocus } from '../../discard';
 
 export const errorText = (e: unknown): string => (e instanceof Error ? e.message : 'Something went wrong');
 
@@ -79,9 +80,10 @@ export function ConfirmButton({
   disabled?: boolean;
 }) {
   const [asking, setAsking] = useState(false);
+  const trigger = useReturnFocus();
   if (!asking)
     return (
-      <button type="button" disabled={disabled} onClick={() => setAsking(true)}>
+      <button type="button" ref={trigger.ref} disabled={disabled} onClick={() => setAsking(true)}>
         {label}
       </button>
     );
@@ -100,7 +102,13 @@ export function ConfirmButton({
       >
         {confirmLabel}
       </button>
-      <button type="button" onClick={() => setAsking(false)}>
+      <button
+        type="button"
+        onClick={() => {
+          setAsking(false);
+          trigger.returnFocus();
+        }}
+      >
         Cancel
       </button>
     </span>

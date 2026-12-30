@@ -39,17 +39,22 @@ export function SettingsPage() {
 /** Runs a save and reports the outcome next to its button. */
 function useSave() {
   const [state, setState] = useState({ error: '', done: '' });
+  const [busy, setBusy] = useState(false);
   const run = async (action: () => Promise<unknown>) => {
     setState({ error: '', done: '' });
+    setBusy(true);
     try {
       await action();
       setState({ error: '', done: 'Saved' });
     } catch (e) {
       setState({ error: errorText(e), done: '' });
+    } finally {
+      setBusy(false);
     }
   };
   return {
     run,
+    busy,
     status: (
       <>
         <ErrorNote error={state.error} />
@@ -112,7 +117,9 @@ function General({ collection, reload }: { collection: Detail; reload: () => voi
         ))}
       </fieldset>
       {save.status}
-      <button type="submit">Save</button>
+      <button type="submit" disabled={save.busy}>
+        Save
+      </button>
     </form>
   );
 }
@@ -316,7 +323,9 @@ function Fields({ collection, reload }: { collection: Detail; reload: () => void
         Add field
       </button>
       {save.status}
-      <button type="submit">Save fields</button>
+      <button type="submit" disabled={save.busy}>
+        Save fields
+      </button>
     </form>
   );
 }
@@ -374,7 +383,9 @@ function Statuses({ collection, reload }: { collection: Detail; reload: () => vo
         Add status
       </button>
       {save.status}
-      <button type="submit">Save statuses</button>
+      <button type="submit" disabled={save.busy}>
+        Save statuses
+      </button>
     </form>
   );
 }

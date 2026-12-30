@@ -19,6 +19,7 @@ import {
   executionInput,
   executionMessages,
   executionRow,
+  failExecution,
   recoverExecutions,
   runTurn,
   toExecution,
@@ -40,12 +41,18 @@ export function executionModules(db: Db, ai: AiProvider): Module[] {
       };
       out.onAbort(() => void cancelExecution(id));
       send('start', { id });
-      const { error } = await runTurn(db, id, {
-        onText: (text) => send('delta', { text }),
-        onThinking: (text) => send('thinking', { text }),
-      });
-      if (error) send('error', { message: error });
-      send('done', { execution: toExecution(executionRow(db, id)) });
+      try {
+        const { error } = await runTurn(db, id, {
+          onText: (text) => send('delta', { text }),
+          onThinking: (text) => send('thinking', { text }),
+        });
+        if (error) send('error', { message: error });
+        send('done', { execution: toExecution(executionRow(db, id)) });
+      } catch (e) {
+        console.error('execution stream failed', id, (e as Error).message);
+        failExecution(db, id);
+        send('error', { message: 'The run could not be completed' });
+      }
       await queue;
     });
 

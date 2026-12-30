@@ -86,6 +86,7 @@ From `src/server/config.ts` and `src/server/anthropic`:
 | Variable | Default | Meaning |
 |---|---|---|
 | `DATA_DIR` | `data` (image: `/data`) | database and backups |
+| `HOST` | `127.0.0.1` (image: `0.0.0.0`) | listen address |
 | `PORT` | `3000` | HTTP port |
 | `SECURE_COOKIES` | off | `1` marks the session cookie `Secure` |
 | `MIGRATIONS_DIR` | `migrations` | SQL migration files |

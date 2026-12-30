@@ -4,6 +4,7 @@ import type { Module } from '../app.js';
 import { audit } from '../audit.js';
 import type { AuthEnv } from '../auth.js';
 import { type Db, now } from '../db.js';
+import { resumeWaitingPipelines } from '../postprocessing/runner.js';
 import { rateLimiter } from '../rate-limit.js';
 import { resumeWaiting } from '../rules/engine.js';
 import { callModel, knownModel, modelList } from './client.js';
@@ -63,6 +64,7 @@ export function anthropicModules(db: Db): Module[] {
       saveApiKey(db, key);
       audit(db, c.get('userId'), 'anthropic.key_set');
       resumeWaiting(db);
+      resumeWaitingPipelines(db);
     })();
     return c.json(state());
   });
