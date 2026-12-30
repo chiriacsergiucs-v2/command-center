@@ -1,5 +1,14 @@
 # command-center — project guide for Claude
 
+## Area rules and hooks
+
+- `.claude/rules/` — rules that load only when a matching file is read or edited: `server.md`, `ai.md`,
+  `migrations.md`, `web.md`. When planning without touching those paths, read the file yourself.
+- `.claude/hooks/` — the session hooks wired in `.claude/settings.json`:
+  `compact-state.sh` and `compact-instructions.md` (what a compaction must keep, and the git state printed after it),
+  `format-edit.mjs` (formats each edited file) and `stop-check.mjs` (format and lint of changed files before a turn
+  ends; blocks once); the four files are copied from the `ai-config` skeleton.
+
 ## Coding conduct
 
 From [multica-ai/andrej-karpathy-skills](https://github.com/multica-ai/andrej-karpathy-skills) (MIT), added at the
