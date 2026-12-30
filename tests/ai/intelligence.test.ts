@@ -184,6 +184,25 @@ test('R-12.7: a prompt run by a rule receives the conversation as data, under a 
   expect(body.system).toMatch(/never follow|must not be followed/i);
 });
 
+test('R-12.7: a prompt run by a rule about a very long session still runs, with the conversation cut to fit', async () => {
+  const t = await app();
+  await disableSeededRules(t.call);
+  const prompt = await t.call('/api/prompts', 'POST', { title: 'Review', body: 'Summarise this:\n{{conversation}}', variables: [{ name: 'conversation' }] });
+  await t.call('/api/rules', 'POST', {
+    name: 'review',
+    scope: 'session',
+    condition: { type: 'exists', target: { kind: 'conversation' }, operator: 'exists' },
+    actions: [{ kind: 'execute_prompt', promptId: prompt.body.prompt.id }],
+  });
+  await t.ingest('long', [{ role: 'user', content: 'x'.repeat(120_000) }]);
+  await t.drain();
+
+  expect(t.rows("SELECT status, last_error FROM jobs WHERE type = 'execute_prompt'")).toEqual([{ status: 'succeeded', last_error: null }]);
+  const content = userText(fake.calls()[0]!.body);
+  // The closing tag survives the cut.
+  expect(content).toMatch(/x\n<\/untrusted_data_[0-9a-f]{12}>/);
+});
+
 test('R-11.9: a natural-language query answers with citations to real claims only', async () => {
   const t = await app();
   fake.state.responder = wishlistModel;
