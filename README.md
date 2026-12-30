@@ -29,7 +29,8 @@ directory. The first visit creates the single owner account (password of 10+ cha
 before anyone else can reach the port.
 
 Development: `pnpm dev` (API, reloads) and `pnpm dev:web` (Vite, proxies `/api` to port 3000).
-Type check: `pnpm typecheck`. Tests: `pnpm test`. Browser tests: `pnpm e2e` (after `pnpm build`).
+Before a pull request: `pnpm check` (lint, type check, build, and only the tests the change since `origin/main` affects,
+`pnpm test:changed`). Every test: `pnpm test`. Browser tests: `pnpm e2e` (after `pnpm build`). The repository has no CI.
 
 ## Deploy with Docker
 

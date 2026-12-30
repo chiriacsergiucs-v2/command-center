@@ -22,6 +22,8 @@
     "build": "vite build && tsc -p tsconfig.json",
     "start": "node dist/server/index.js",
     "test": "vitest run",
+    "test:changed": "vitest run --changed origin/main",
+    "check": "pnpm lint && pnpm typecheck && pnpm build && pnpm test:changed",
     "lint": "biome check",
     "format": "biome check --write",
     "e2e": "node e2e/smoke.mjs"
