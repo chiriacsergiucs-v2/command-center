@@ -61,24 +61,30 @@ function assertNotInUse(target: string): void {
   }
 }
 
-/** A backup is older than what happened since: browsers sign in again and revoked tokens stay revoked. */
+/** A backup is older than what happened since: browsers sign in again, revoked tokens stay revoked and the password stays the current one. */
 function keepRevocations(db: Db, previous: string): void {
   db.prepare('DELETE FROM sessions_auth').run();
   if (!fs.existsSync(previous)) return;
   let revoked: { token_hash: string; revoked_at: string }[];
+  let users: { id: string; password_hash: string }[];
   try {
     const old = new Database(previous, { fileMustExist: true });
     try {
       revoked = old.prepare('SELECT token_hash, revoked_at FROM api_tokens WHERE revoked_at IS NOT NULL').all() as typeof revoked;
+      users = old.prepare('SELECT id, password_hash FROM users').all() as typeof users;
     } finally {
       old.close();
     }
   } catch {
-    console.warn('The replaced database cannot be read: check under Settings that no revoked API token works again');
+    console.warn(
+      'The replaced database cannot be read: check under Settings that no revoked API token works again, and change your password if it was changed since the backup',
+    );
     return;
   }
   const revoke = db.prepare('UPDATE api_tokens SET revoked_at = ? WHERE token_hash = ? AND revoked_at IS NULL');
   for (const token of revoked) revoke.run(token.revoked_at, token.token_hash);
+  const keep = db.prepare('UPDATE users SET password_hash = ? WHERE id = ?');
+  for (const user of users) keep.run(user.password_hash, user.id);
 }
 
 const [command, argument] = process.argv.slice(2);

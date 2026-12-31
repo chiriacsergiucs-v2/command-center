@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { evaluateCondition, VARIABLE_NAME, withDefaults } from '../../../shared/compose.js';
 import type { Component, ComponentKind, Variable } from '../../../shared/prompts.js';
 import { api } from '../../api';
+import { useKeepFocus } from '../../discard';
 import { Confirm, ErrorNote, isStale, newId, SortableList, StaleNote, useAction } from './common';
 import { Preview, useLibrary } from './preview';
 import type { Version } from './types';
@@ -289,6 +290,7 @@ export function Composer({
   const [pane, setPane] = useState<'edit' | 'preview'>('edit');
   const lib = useLibrary(components);
   const action = useAction();
+  useKeepFocus(action.busy);
   const dirty = JSON.stringify([components, variables]) !== JSON.stringify([version.components, version.variables]);
   // A pending save creates a version, which remounts both tabs: it counts as unsaved work.
   useEffect(() => onDirty(dirty || action.busy), [dirty, action.busy, onDirty]);

@@ -1,7 +1,7 @@
 import { type FormEvent, useEffect, useState } from 'react';
 import { SNIPPET_KINDS, type SnippetKind, type Variable } from '../../../shared/prompts.js';
 import { api } from '../../api';
-import { useDiscardGuard } from '../../discard';
+import { useDiscardGuard, useKeepFocus } from '../../discard';
 import { Confirm, ErrorNote, label, useAction, useLoad, when } from './common';
 import { VariableList } from './composer';
 import type { Snippet } from './types';
@@ -60,6 +60,7 @@ function Form({
   const [body, setBody] = useState(initial?.body ?? '');
   const [parameters, setParameters] = useState<Variable[]>(initial?.parameters ?? []);
   const action = useAction();
+  useKeepFocus(action.busy);
   const dirty =
     JSON.stringify([kind, title, body, parameters]) !==
     JSON.stringify([initial?.kind ?? 'instruction', initial?.title ?? '', initial?.body ?? '', initial?.parameters ?? []]);

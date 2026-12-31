@@ -147,11 +147,12 @@ function Items({ collection }: { collection: Collection }) {
     }
   }
 
-  /** A group is named by its field value as the cards show it, not by the raw key. */
+  /** The key is one value, or one entry of a list or multi-select; only booleans and list entries need words. */
   const groupLabel = (first: Item, key: string) => {
     const stored = first.data[config.groupBy!];
     if (typeof stored === 'boolean') return stored ? 'Yes' : 'No';
-    return formatValue(stored) || key;
+    const isList = collection.fields.find((f) => f.key === config.groupBy)?.type === 'list';
+    return isList ? formatValue(JSON.parse(key)) || key : key;
   };
   const statusLabel = (key: string | null) => collection.statuses.find((s) => s.key === key)?.label ?? key ?? '';
   const titleButton = (item: Item) => (

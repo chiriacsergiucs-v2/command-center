@@ -1,6 +1,7 @@
 import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { type DiffPart, type ProtectedSpan, SNIPPET_KINDS } from '../../../shared/prompts.js';
 import { api } from '../../api';
+import { useKeepFocus } from '../../discard';
 import { Confirm, ErrorNote, isStale, label, StaleNote, useAction, useLoad } from './common';
 import type { Snippet, Version } from './types';
 
@@ -189,6 +190,7 @@ export function TextEditor({
   const dirty = draft !== shownBody;
   const [reviewBusy, setReviewBusy] = useState(false);
   const busy = action.busy || reviewBusy;
+  useKeepFocus(busy);
   // A pending request creates a version too, which remounts both tabs: it counts as unsaved work.
   useEffect(() => onDirty(dirty || busy), [dirty, busy, onDirty]);
   const start = storedOffset(version.body, selection.start);

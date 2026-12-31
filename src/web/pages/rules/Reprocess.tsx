@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { SessionFilter } from '../../../shared/rules';
 import { api } from '../../api';
+import { useKeepFocus } from '../../discard';
 import { AiNotice, ErrorNote, errorText, useLoad } from '../collections/util';
 
 interface Summary {
@@ -19,6 +20,7 @@ export function ReprocessPanel({ url, disabled }: { url: string; disabled?: bool
   const [summary, setSummary] = useState<Summary | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  useKeepFocus(busy);
   const set = (key: string, value: string) => {
     setValues((v) => ({ ...v, [key]: value }));
     setSummary(null);

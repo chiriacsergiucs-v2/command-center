@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import type { Collection } from '../../../shared/collections';
 import { type RuleDefinition, ruleSchema } from '../../../shared/rules';
 import { ApiError, api } from '../../api';
+import { useKeepFocus } from '../../discard';
 import { AiNotice, ConfirmButton, ErrorNote, errorText, send, useLoad } from '../collections/util';
 import { type ActionDraft, ActionsEditor, type Choices } from './ActionsEditor';
 import { ConditionNode } from './ConditionBuilder';
@@ -84,6 +85,7 @@ function Editor({ rule, choices, aiAvailable }: { rule: Rule | null; choices: Ch
   const [notice, setNotice] = useState('');
   const [conflict, setConflict] = useState(false);
   const [busy, setBusy] = useState(false);
+  useKeepFocus(busy);
   const change = (patch: Partial<Draft>) => {
     setDraft((d) => ({ ...d, ...patch }));
     setDirty(true);

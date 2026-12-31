@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 /** Asks before an action that would drop unsaved edits. Render `prompt` near the control that triggers it. */
 export function useDiscardGuard(dirty: boolean) {
@@ -37,6 +37,18 @@ export function useDiscardGuard(dirty: boolean) {
     </div>
   );
   return { guard, prompt };
+}
+
+/** `inert` while a request is pending drops keyboard focus: put it back when the request ends. */
+export function useKeepFocus(busy: boolean) {
+  const held = useRef<HTMLElement | null>(null);
+  // Read during render: the commit that sets `inert` has already moved focus by the time an effect runs.
+  if (busy && !held.current) held.current = document.activeElement as HTMLElement | null;
+  useEffect(() => {
+    if (busy || !held.current) return;
+    if (held.current.isConnected && document.activeElement === document.body) held.current.focus();
+    held.current = null;
+  }, [busy]);
 }
 
 /** For two-step confirmations: focus goes back to the button that opened one, once it is back. */
