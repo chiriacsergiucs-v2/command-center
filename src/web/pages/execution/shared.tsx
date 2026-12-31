@@ -28,7 +28,7 @@ export interface Execution {
 
 export const usd = (micros: number) => `$${(micros / 1e6).toFixed(4)}`;
 
-export interface Live {
+interface Live {
   id: string | null;
   text: string;
   thinking: string;

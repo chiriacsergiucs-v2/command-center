@@ -118,7 +118,6 @@ export function insightModules(db: Db, ai: AiProvider): Module[] {
     });
     try {
       const reply = await askJson(
-        db,
         ai,
         {
           purpose: 'query',

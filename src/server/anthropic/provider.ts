@@ -5,9 +5,8 @@ import { Deferred } from '../jobs.js';
 import { submitBatch, takeBatch } from './batch.js';
 import { type Answer, addCacheSources, cacheEpoch, cacheKey, deletedSince, merge, readCache, toJson, writeCache } from './cache.js';
 import { callModel, type ModelCall, recordUsage } from './client.js';
-import { backgroundModel, batchEnabled, readApiKey } from './store.js';
+import { backgroundModel, batchEnabled, NO_USAGE, readApiKey } from './store.js';
 
-const NO_USAGE = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
 const ENDED_NORMALLY = new Set(['end_turn', 'stop_sequence']);
 
 /** The answer ended normally, parses, and the caller's validation accepts it. */

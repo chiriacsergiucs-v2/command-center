@@ -6,6 +6,7 @@ import {
   costMicros,
   getSetting,
   monthlyLimitUsd,
+  NO_USAGE,
   pendingBatchMicros,
   priceFor,
   prices,
@@ -265,7 +266,7 @@ export async function callModel(db: Db, call: ModelCall): Promise<ModelResult> {
   const price = priceFor(db, call.model);
   const params = messageParams(db, call, maxTokens);
 
-  const usage: Usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+  const usage: Usage = { ...NO_USAGE };
   let streamed = 0;
   let cost = 0;
   const take = (u: {

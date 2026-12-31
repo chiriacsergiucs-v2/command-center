@@ -1,9 +1,9 @@
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
-import { MAX_MESSAGE_BYTES, SESSION_EXPORT_SCHEMA } from '../../shared/session-export.js';
+import { MAX_MESSAGE_BYTES, MAX_MESSAGES_PER_REQUEST, SESSION_EXPORT_SCHEMA } from '../../shared/session-export.js';
 import type { AiProvider } from '../ai.js';
 import { CallFailed, callModel, type Effort, knownModel, preflight, type Thinking } from '../anthropic/client.js';
-import { defaultModel, type Usage } from '../anthropic/store.js';
+import { defaultModel, NO_USAGE, type Usage } from '../anthropic/store.js';
 import { audit } from '../audit.js';
 import { type Db, newId, now } from '../db.js';
 import { AppError, notFound } from '../errors.js';
@@ -242,7 +242,7 @@ export async function runTurn(db: Db, id: string, events: TurnEvents = {}): Prom
   running.set(id, controller);
   let output = '';
   let saved = Date.now();
-  let usage: Usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+  let usage: Usage = { ...NO_USAGE };
   let cost = 0;
   let status: ExecutionRow['status'] = 'failed';
   let stopReason: string | null = null;
@@ -350,7 +350,7 @@ function ingestExecution(db: Db, id: string, cause?: Job): void {
         metadata: { model: row.model },
       },
       messages: messages
-        .slice(0, 2000)
+        .slice(0, MAX_MESSAGES_PER_REQUEST)
         .map((m, index) => ({ index, role: m.role, content: clip(m.content), model: m.role === 'assistant' ? row.model : null })),
       mode: 'full',
     },

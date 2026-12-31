@@ -8,7 +8,7 @@ import { useReturnFocus } from '../../discard';
 import './prompts.css';
 
 export const message = (e: unknown) => (e instanceof Error ? e.message : 'Request failed');
-export const needsKey = (e: unknown) => e instanceof ApiError && e.status === 409 && e.message === 'API key required';
+const needsKey = (e: unknown) => e instanceof ApiError && e.status === 409 && e.message === 'API key required';
 export const newId = () => `c_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
 export const label = (kind: string) => kind.replaceAll('_', ' ');
 export const when = (iso: string) => new Date(iso).toLocaleString();

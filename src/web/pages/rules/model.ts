@@ -75,7 +75,7 @@ export function toCondition(n: Node): Condition {
 export const depth = (n: Node): number => (isGroup(n) ? 1 + Math.max(0, ...n.children.map(depth)) : 1);
 export const canNest = (level: number, subtree: number): boolean => level - 1 + subtree + 1 <= MAX_CONDITION_DEPTH;
 
-export interface Operator {
+interface Operator {
   id: string;
   type: Condition['type'];
   operator: string;

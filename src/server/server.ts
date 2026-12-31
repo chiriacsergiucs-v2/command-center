@@ -15,7 +15,8 @@ import { createWorker } from './jobs.js';
 import { pipelineHandler, postprocessingModules, triggerPipelines } from './postprocessing/index.js';
 import { promptModules } from './prompts/index.js';
 import { publishModules, seedPublishFields } from './publish/index.js';
-import { ruleJobHandlers, ruleModules } from './rules/index.js';
+import { createHandlers } from './rules/engine.js';
+import { ruleModules } from './rules/index.js';
 
 /** Wires every module over one database. Used by the entry point and by the tests. */
 export function buildServer(db: Db) {
@@ -39,7 +40,7 @@ export function buildServer(db: Db) {
     seedWishlist(db, userId);
     seedPublishFields(db);
   });
-  const rules = ruleJobHandlers(db, ai);
+  const rules = createHandlers(db, ai);
   const worker = createWorker(
     db,
     {

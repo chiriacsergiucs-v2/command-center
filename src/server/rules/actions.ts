@@ -14,9 +14,9 @@ import {
   validateData,
 } from '../collections/service.js';
 import { type Db, newId, now } from '../db.js';
-import { enqueue, type Job, PermanentError } from '../jobs.js';
+import { enqueue, type Job, MAX_DEPTH, PermanentError } from '../jobs.js';
 import { type Message, regexMatches, type SessionData } from './context.js';
-import { askJson, parseWith, Skip, WAITING } from './model.js';
+import { askJson, Skip, WAITING } from './model.js';
 
 export interface ActionEnv {
   db: Db;
@@ -172,7 +172,7 @@ async function extractItems(env: ActionEnv, collection: Collection): Promise<Fin
     collection.extractionInstructions ?? '',
     'For each item give a short title, its fields, and in "quotes" list field keys with the exact passage supporting each. Return no items if none apply.',
   ].join('\n');
-  return askJson(env.db, env.ai, request(env, instructions), object({ items: array(shape) }), (raw) =>
+  return askJson(env.ai, request(env, instructions), object({ items: array(shape) }), (raw) =>
     answer.parse(raw).items.map((item) => {
       const data = Object.fromEntries(Object.entries(item.fields).filter(([, v]) => v !== null && v !== ''));
       validateData(env.db, collection, data, true);
@@ -268,7 +268,6 @@ async function prepareEntities(env: ActionEnv, action: Extract<Action, { kind: '
       ['kind', 'name'],
     );
     found = await askJson(
-      env.db,
       env.ai,
       request(env, 'List the named entities in the conversation and the factual claims made about them, each with the exact supporting quote.'),
       object({ entities: array(shape) }),
@@ -338,14 +337,13 @@ async function prepareDecisions(env: ActionEnv, mode: 'ai' | 'deterministic'): P
       requirements: z.array(quoted).max(100),
     });
     ({ decisions, requirements } = await askJson(
-      env.db,
       env.ai,
       request(env, 'Extract the decisions (open, decided or reversed) and the requirements from the conversation, each with its exact supporting quote.'),
       object({
         decisions: array(object({ text: string, status: { type: 'string', enum: ['open', 'decided', 'reversed'] }, quote: string }, ['text', 'status'])),
         requirements: array(quotedSchema),
       }),
-      parseWith(answer),
+      (raw) => answer.parse(raw),
     ));
   } else {
     for (const { line } of lines(env.session.messages)) {
@@ -373,7 +371,6 @@ async function prepareQuestions(env: ActionEnv, mode: 'ai' | 'deterministic'): P
   let questions: Quoted[];
   if (mode === 'ai') {
     questions = await askJson(
-      env.db,
       env.ai,
       request(env, 'List the questions raised in the conversation that were never answered, each with its exact quote.'),
       object({ questions: array(quotedSchema) }),
@@ -396,7 +393,6 @@ async function prepareSummary(env: ActionEnv, action: Extract<Action, { kind: 's
   let summary: string;
   if (action.mode === 'ai') {
     summary = await askJson(
-      env.db,
       env.ai,
       request(env, action.instructions ?? 'Summarise the conversation concisely.', undefined, 'summary'),
       object({ summary: string }),
@@ -414,7 +410,6 @@ async function prepareCategories(env: ActionEnv, action: Extract<Action, { kind:
   let chosen: string[];
   if (action.mode === 'ai') {
     chosen = await askJson(
-      env.db,
       env.ai,
       request(
         env,
@@ -463,7 +458,6 @@ async function prepareAggregate(env: ActionEnv, action: Extract<Action, { kind: 
       })),
     );
     body = await askJson(
-      env.db,
       env.ai,
       // Not batched: its input grows while other runs finish, so a deferred job would never find its answer.
       {
@@ -489,7 +483,7 @@ async function prepareAggregate(env: ActionEnv, action: Extract<Action, { kind: 
  */
 export function queuePrompt(db: Db, job: Job, promptId: string, sessionId: string, dedupeKey: string): { jobId: string | null } | { refused: string } {
   const lineageKey = `prompt:${promptId}`;
-  if (job.lineage.includes(lineageKey) || job.depth >= 3) return { refused: 'recursion guard' };
+  if (job.lineage.includes(lineageKey) || job.depth >= MAX_DEPTH) return { refused: 'recursion guard' };
   return { jobId: enqueue(db, 'execute_prompt', { promptId, sessionId }, { parent: job, lineageKey, dedupeKey, maxAttempts: 1 }) };
 }
 

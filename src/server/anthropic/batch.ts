@@ -3,13 +3,14 @@
  * deferred, and takes the collected answer when it runs again. Collection is independent of the
  * jobs, so a batch is accounted for even if its job is gone.
  */
+
 import Anthropic from '@anthropic-ai/sdk';
 import { AiBlocked, AiRefused } from '../ai.js';
 import { type Db, now, sha256 } from '../db.js';
 import { Deferred } from '../jobs.js';
 import { type Answer, merge, purgeAiCache, type Sources, toJson } from './cache.js';
 import { CallFailed, client, describe, type ModelCall, messageParams, preflight, recordUsage, textOf, usageOf } from './client.js';
-import { BATCH_FACTOR, costMicros, pendingBatchMicros, priceFor, readApiKey } from './store.js';
+import { BATCH_FACTOR, costMicros, NO_USAGE, pendingBatchMicros, priceFor, readApiKey } from './store.js';
 
 export const RECHECK_MS = 60_000;
 /** Results are gone from the API after 29 days. */
@@ -17,7 +18,6 @@ const LOST_MS = 29 * 24 * 3600 * 1000;
 /** How long after an unconfirmed submission the batch list is taken as complete. */
 const SETTLE_MS = 10 * 60_000;
 const CLOCK_SKEW_MS = 3600 * 1000;
-const NO_USAGE = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
 
 interface Row {
   key: string;

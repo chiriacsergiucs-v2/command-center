@@ -246,7 +246,7 @@ async function push(send, source, session, messages, force) {
   // and otherwise is refused with the stored revision (or completes an upload missing only this batch).
   const final = session.revision + chunks.length - 1;
   const probe = await request(chunks.at(-1), final, 'patch', final - 1);
-  if (ok(probe)) return { ...probe.body, outcome: probe.body.outcome };
+  if (ok(probe)) return probe.body;
   if (probe.status !== 409 || probe.body.current_revision === undefined) throw failure(probe);
 
   let current = probe.body.current_revision;

@@ -131,7 +131,7 @@ button.danger {
   background: #b42318;
   border-color: #b42318;
 }
-.confirm {
+.confirm.stack {
   border: 1px solid #b42318;
   border-radius: 8px;
   padding: 12px;

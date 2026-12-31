@@ -7,7 +7,7 @@ import { sessionRoutes } from './sessions.js';
 import { tokenAuth } from './token-auth.js';
 import { tokenRoutes } from './tokens.js';
 
-export { type IngestActor, type IngestResult, ingestSession } from './ingest.js';
+export { ingestSession } from './ingest.js';
 
 export function ingestionModules(db: Db, authenticate = tokenAuth(db)): Module[] {
   return [

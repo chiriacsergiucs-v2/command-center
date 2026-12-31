@@ -13,7 +13,7 @@ import type { AiProvider } from '../ai.js';
 import { cacheEpoch } from '../anthropic/cache.js';
 import { type Db, newId, now } from '../db.js';
 import { AppError } from '../errors.js';
-import { Deferred, enqueue, type Job, type JobHandler, type JobType, PermanentError } from '../jobs.js';
+import { Deferred, enqueue, type Job, type JobHandler, type JobType, MAX_DEPTH, PermanentError } from '../jobs.js';
 import { aiLimit } from '../rate-limit.js';
 import { type ActionEnv, type Apply, type ApplyEnv, prepare } from './actions.js';
 import { loadSession, regexTest, type SessionData, selectSessions, withRegexBudget } from './context.js';
@@ -76,7 +76,6 @@ function semanticLeaves(c: Condition): SemanticCondition[] {
 
 /** Deterministic leaves first; the model is asked only while the outcome is still open (R-4.6). */
 async function match(
-  db: Db,
   ai: AiProvider,
   condition: Condition,
   session: SessionData,
@@ -93,7 +92,6 @@ async function match(
     } else {
       try {
         const answer = await askJson(
-          db,
           ai,
           {
             ...calls,
@@ -136,11 +134,11 @@ function triggerRule(env: ApplyEnv, targetId: string): string {
   if (!target.enabled) return 'target rule is disabled';
   if (!inScope(target, session)) return 'target rule is out of scope';
   const run = { ruleId: targetId, version: target.version, sessionId: session.id, revision: session.revision };
-  if (job.lineage.includes(lineageKey(targetId, session.id, session.revision)) || job.depth >= 3) {
+  if (job.lineage.includes(lineageKey(targetId, session.id, session.revision)) || job.depth >= MAX_DEPTH) {
     const runNo = nextRunNo(db, targetId, target.version, session.id, session.revision);
     db.prepare(
-      `INSERT INTO rule_runs (id, rule_id, rule_version, session_id, session_revision, depth, status, error, finished_at, run_no) VALUES (?,?,?,?,?,3,'failed',?,?,?)`,
-    ).run(newId(), targetId, target.version, session.id, session.revision, 'recursion guard: loop or depth limit reached', now(), runNo);
+      `INSERT INTO rule_runs (id, rule_id, rule_version, session_id, session_revision, depth, status, error, finished_at, run_no) VALUES (?,?,?,?,?,?,'failed',?,?,?)`,
+    ).run(newId(), targetId, target.version, session.id, session.revision, MAX_DEPTH, 'recursion guard: loop or depth limit reached', now(), runNo);
     return 'refused by recursion guard';
   }
   // A manual chain gets a fresh run number; an automatic one stays idempotent at run 0.
@@ -163,7 +161,7 @@ async function runRule(db: Db, ai: AiProvider, job: Job): Promise<void> {
   const calls = { batchJob: job.id, freshSince: p.freshSince, epoch: cacheEpoch(db), sources: [session.id] };
   try {
     const rule = ruleAtVersion(db, p.ruleId, p.version);
-    const { trace, waiting } = await match(db, ai, rule.condition, session, calls);
+    const { trace, waiting } = await match(ai, rule.condition, session, calls);
     if (waiting) return finish(db, row.id, 'skipped', { matched: null, trace }, waiting);
     if (trace.result !== true) return finish(db, row.id, 'succeeded', { matched: false, trace }, null);
     const env = { db, ai, session, ruleId: p.ruleId, runId: row.id, actor: `rule_run:${row.id}`, calls };
@@ -216,7 +214,7 @@ export async function previewRule(db: Db, ai: AiProvider, rule: RuleDefinition, 
   aiLimit(db, 'rule-preview');
   const session = loadSession(db, sessionId);
   if (!session) throw new AppError(404, 'Session not found');
-  const { trace, waiting } = await withRegexBudget(() => match(db, ai, rule.condition, session));
+  const { trace, waiting } = await withRegexBudget(() => match(ai, rule.condition, session));
   return {
     matched: trace.result,
     inScope: inScope(rule, session),

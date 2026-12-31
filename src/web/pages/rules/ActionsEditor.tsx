@@ -29,7 +29,7 @@ export interface Choices {
   prompts: { id: string; title: string }[];
 }
 
-export function newAction(kind: Action['kind'], choices: Choices): Action {
+function newAction(kind: Action['kind'], choices: Choices): Action {
   const collection = choices.collections[0]?.slug ?? '';
   const mode = 'deterministic' as const;
   switch (kind) {
