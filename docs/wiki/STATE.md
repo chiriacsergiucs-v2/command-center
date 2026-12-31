@@ -10,6 +10,8 @@ or an ADR is linked, not copied.
   Supercompress, which sends session content to a paid service.
 - Checks cover only what a change affects (user, 2026-12-30): `pnpm check`. Files that tests reach without importing them
   are listed in `vitest.config.ts` (`forceRerunTriggers`).
+- Agents and skills are synced from the ai-config skeleton (core and react-web packs), without its shared `CLAUDE` rules
+  and hooks (user, 2026-12-31).
 
 ## Failed approaches
 
