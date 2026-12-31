@@ -41,12 +41,20 @@ import { createFromTemplate, templates } from './templates.js';
 
 export { seedWishlist } from './templates.js';
 
+function parseFilters(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new AppError(422, 'filters is not valid JSON');
+  }
+}
+
 /** Query string form: filters is a JSON array, reviewed is true|false. */
 function itemQuery(c: Context): ItemQuery {
   const q = c.req.query();
   return itemQuerySchema.parse({
     ...q,
-    filters: q.filters ? JSON.parse(q.filters) : undefined,
+    filters: q.filters ? parseFilters(q.filters) : undefined,
     reviewed: q.reviewed === undefined ? undefined : q.reviewed === 'true' ? true : q.reviewed === 'false' ? false : q.reviewed,
     limit: q.limit ? Number(q.limit) : undefined,
     offset: q.offset ? Number(q.offset) : undefined,

@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { tagsSchema } from '../../shared/session-export.js';
 import { audit } from '../audit.js';
 import type { AuthEnv } from '../auth.js';
-import { type Db, now } from '../db.js';
+import { type Db, now, truncateWal } from '../db.js';
 import { AppError, notFound } from '../errors.js';
 import { ftsQuery } from '../search.js';
 import { deleteSession, indexSession, publishedFields, sessionTags, setTags } from './store.js';
@@ -128,6 +128,7 @@ export function sessionRoutes(db: Db) {
       }
       return found.length;
     })();
+    truncateWal(db);
     return c.json({ deleted });
   });
 
@@ -204,6 +205,7 @@ export function sessionRoutes(db: Db) {
       deleteSession(db, id);
       audit(db, c.get('userId'), 'session.delete', 'session', id);
     })();
+    truncateWal(db);
     return c.json({ ok: true });
   });
 

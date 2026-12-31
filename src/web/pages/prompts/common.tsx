@@ -71,6 +71,30 @@ export function ErrorNote({ error, retry }: { error: unknown; retry?: () => void
   );
 }
 
+/** A save refused because another tab or client saved a newer version. The draft stays until the user decides. */
+export const isStale = (e: unknown) => e instanceof ApiError && e.status === 409 && e.message === 'The prompt changed since you loaded it';
+
+export function StaleNote({ promptId, busy, onSave }: { promptId: string; busy: boolean; onSave: (baseVersion: number) => void }) {
+  const latest = useLoad<{ version: { version: number; body: string } }>(`/prompts/${promptId}`);
+  return (
+    <div className="card ps-notice" role="alert">
+      <p>A newer version of this prompt was saved elsewhere. Your changes are still here.</p>
+      <ErrorNote error={latest.error} retry={latest.reload} />
+      {latest.data && (
+        <>
+          <details>
+            <summary>Show version {latest.data.version.version}</summary>
+            <pre className="ps-text">{latest.data.version.body}</pre>
+          </details>
+          <button type="button" disabled={busy} onClick={() => onSave(latest.data!.version.version)}>
+            Save mine as the newest version
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
 export function KeyRequired() {
   return (
     <p className="ps-notice" role="status">

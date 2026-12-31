@@ -269,17 +269,21 @@ function Dashboard() {
 
   // One request at a time, in order, so an older layout response cannot overwrite a newer change.
   const queue = useRef(Promise.resolve());
+  const latest = useRef(0);
   const run = (request: () => Promise<View | undefined>) => {
-    queue.current = queue.current.then(() => perform(request));
+    const turn = ++latest.current;
+    queue.current = queue.current.then(() => perform(request, turn));
     return queue.current;
   };
 
-  async function perform(request: () => Promise<View | undefined>) {
+  async function perform(request: () => Promise<View | undefined>, turn: number) {
     setBusy(true);
     setError('');
     try {
       const next = await request();
-      if (next) setView(next);
+      // With a newer change queued, this response is already out of date.
+      if (next && turn === latest.current) setView(next);
+      else if (next) return;
       else loaded.reload();
     } catch (e) {
       setError(errorText(e));
@@ -308,7 +312,7 @@ function Dashboard() {
     <div className="stack">
       <div className="dash-head">
         <h1>Dashboard</h1>
-        <button type="button" aria-pressed={editing} onClick={() => setEditing(!editing)}>
+        <button type="button" onClick={() => setEditing(!editing)}>
           {editing ? 'Done' : 'Edit layout'}
         </button>
       </div>

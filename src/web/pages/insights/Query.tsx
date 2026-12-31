@@ -48,61 +48,64 @@ export function Query() {
         </button>
       </form>
       {error && <ErrorNotice message={error} />}
-      {result && (
-        <div className="card stack" aria-live="polite">
-          {result.notice && (
-            <p>
-              <strong>{result.notice}</strong>
-            </p>
-          )}
-          {result.answer && (
-            <>
-              <p className="content">{result.answer}</p>
-              {!result.verified && (
-                <p>
-                  <span className="chip">⚠ Unverified: no claim citations</span>
-                </p>
-              )}
-              <ul className="chips">
-                {result.citations.map((id, i) => (
-                  <li key={id}>
-                    <button type="button" className="chip" aria-expanded={open === id} onClick={() => setOpen(open === id ? '' : id)}>
-                      Claim {i + 1}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-              {cited && <ClaimCard claim={cited} />}
-            </>
-          )}
-          {result.claims.length === 0 && result.sources.length === 0 && <p className="muted">Nothing stored matches this question.</p>}
-          {result.claims.length > 0 && (
-            <details open={!result.answer}>
-              <summary>Retrieved claims ({result.claims.length})</summary>
-              <ul className="plain-list">
-                {result.claims.map((c) => (
-                  <li key={c.id} className="insight-row">
-                    <ClaimCard claim={c} />
-                  </li>
-                ))}
-              </ul>
-            </details>
-          )}
-          {result.sources.length > 0 && (
-            <details open={!result.answer}>
-              <summary>Matching sources ({result.sources.length})</summary>
-              <ul className="plain-list">
-                {result.sources.map((s) => (
-                  <li key={s.href} className="insight-row wrap">
-                    <Link to={s.href}>{s.title}</Link> <span className="muted">{s.kind}</span>
-                    <blockquote className="insight-quote">{s.excerpt}</blockquote>
-                  </li>
-                ))}
-              </ul>
-            </details>
-          )}
-        </div>
-      )}
+      {/* Mounted before the answer, so the answer is announced. */}
+      <div aria-live="polite">
+        {result && (
+          <div className="card stack">
+            {result.notice && (
+              <p>
+                <strong>{result.notice}</strong>
+              </p>
+            )}
+            {result.answer && (
+              <>
+                <p className="content">{result.answer}</p>
+                {!result.verified && (
+                  <p>
+                    <span className="chip">⚠ Unverified: no claim citations</span>
+                  </p>
+                )}
+                <ul className="chips">
+                  {result.citations.map((id, i) => (
+                    <li key={id}>
+                      <button type="button" className="chip" aria-expanded={open === id} onClick={() => setOpen(open === id ? '' : id)}>
+                        Claim {i + 1}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                {cited && <ClaimCard claim={cited} />}
+              </>
+            )}
+            {result.claims.length === 0 && result.sources.length === 0 && <p className="muted">Nothing stored matches this question.</p>}
+            {result.claims.length > 0 && (
+              <details open={!result.answer}>
+                <summary>Retrieved claims ({result.claims.length})</summary>
+                <ul className="plain-list">
+                  {result.claims.map((c) => (
+                    <li key={c.id} className="insight-row">
+                      <ClaimCard claim={c} />
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+            {result.sources.length > 0 && (
+              <details open={!result.answer}>
+                <summary>Matching sources ({result.sources.length})</summary>
+                <ul className="plain-list">
+                  {result.sources.map((s) => (
+                    <li key={s.href} className="insight-row wrap">
+                      <Link to={s.href}>{s.title}</Link> <span className="muted">{s.kind}</span>
+                      <blockquote className="insight-quote">{s.excerpt}</blockquote>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+          </div>
+        )}
+      </div>
     </section>
   );
 }

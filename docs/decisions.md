@@ -12,7 +12,7 @@ replaces an earlier one, the earlier one is marked.
 | All tests are written in the last step; earlier steps are checked by typecheck and build | same instruction | defects found late |
 | Plain numbered SQL migrations over `better-sqlite3`, no Drizzle | the specification already holds the schema as SQL; a second TypeScript copy would drift | add a Drizzle schema later |
 | One package (`src/shared`, `src/server`, `src/web`) instead of the planned apps/packages layout | less configuration, same module boundaries | move folders |
-| Stay on the working branch; no pull request (no base branch) | the remote had no base branch | history split later |
+| Stay on the working branch; no pull request (no base branch) (*replaced: changes go through pull requests*) | the remote had no base branch | history split later |
 
 ## Specification ledger (section 6)
 

@@ -10,7 +10,7 @@ import type { Module } from '../app.js';
 import { audit } from '../audit.js';
 import type { AuthEnv } from '../auth.js';
 import { config } from '../config.js';
-import { type Db, now } from '../db.js';
+import { type Db, now, truncateWal } from '../db.js';
 import { AppError, notFound } from '../errors.js';
 import { rateLimiter } from '../rate-limit.js';
 
@@ -29,7 +29,7 @@ const KEPT_TABLES = new Set(['audit_log', '__migrations']);
 
 function tables(db: Db): string[] {
   return (
-    db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'search_fts%' ORDER BY name").all() as {
+    db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'search_%' ORDER BY name").all() as {
       name: string;
     }[]
   ).map((t) => t.name);
@@ -88,6 +88,7 @@ export function deleteAllData(db: Db, actor: string): void {
     db.pragma('defer_foreign_keys = ON');
     for (const table of tables(db)) if (!KEPT_TABLES.has(table)) db.prepare(`DELETE FROM "${table}"`).run();
     db.prepare('DELETE FROM search_fts').run();
+    db.prepare('DELETE FROM search_rows').run();
     audit(db, actor, 'account.delete');
   })();
 }
@@ -133,12 +134,13 @@ export function dataModules(db: Db): Module[] {
     // While the key and batch ids are still stored.
     cancelBatches(db);
     deleteAllData(db, c.get('userId'));
+    truncateWal(db);
     // Backups hold the same data, so a full deletion removes them too.
     removeDatabaseCopies();
     return c.json({ ok: true });
   });
   app.get('/audit', (c) => {
-    const offset = Math.max(0, Number(c.req.query('offset') ?? 0) || 0);
+    const offset = Math.max(0, Math.trunc(Number(c.req.query('offset') ?? 0)) || 0);
     const action = c.req.query('action') ?? '';
     const entries = db
       .prepare(

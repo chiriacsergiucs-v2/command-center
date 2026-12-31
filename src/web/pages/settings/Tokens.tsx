@@ -1,6 +1,7 @@
 import { type FormEvent, useState } from 'react';
 import { SESSION_EXPORT_SCHEMA } from '../../../shared/session-export';
 import { api } from '../../api';
+import { useReturnFocus } from '../../discard';
 import { ErrorNotice, errorText, formatTime, Skeleton, useLoad } from '../sessions/shared';
 
 interface Token {
@@ -58,6 +59,11 @@ function CopyButton({ text, label }: { text: string; label: string }) {
 
 function TokenRow({ token, onRevoked }: { token: Token; onRevoked: () => void }) {
   const [confirming, setConfirming] = useState(false);
+  const trigger = useReturnFocus();
+  const cancel = () => {
+    setConfirming(false);
+    trigger.returnFocus();
+  };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -88,7 +94,7 @@ function TokenRow({ token, onRevoked }: { token: Token; onRevoked: () => void })
       </div>
       {!token.revoked_at && !confirming && (
         <div>
-          <button type="button" aria-label={`Revoke token ${token.label}`} onClick={() => setConfirming(true)}>
+          <button type="button" ref={trigger.ref} aria-label={`Revoke token ${token.label}`} onClick={() => setConfirming(true)}>
             Revoke…
           </button>
         </div>
@@ -99,7 +105,7 @@ function TokenRow({ token, onRevoked }: { token: Token; onRevoked: () => void })
           <p>Revoke “{token.label}”? Clients using it will be rejected.</p>
           <div className="notice">
             {/* biome-ignore lint/a11y/noAutofocus: focus moves to the confirmation the user just asked for */}
-            <button type="button" autoFocus disabled={busy} onClick={() => setConfirming(false)}>
+            <button type="button" autoFocus disabled={busy} onClick={cancel}>
               Cancel
             </button>
             <button type="button" className="danger" disabled={busy} onClick={() => void revoke()}>

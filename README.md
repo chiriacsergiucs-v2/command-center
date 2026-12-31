@@ -30,7 +30,7 @@ before anyone else can reach the port.
 
 Development: `pnpm dev` (API, reloads) and `pnpm dev:web` (Vite, proxies `/api` to port 3000).
 Before a pull request: `pnpm check` (lint, type check, build, and only the tests the change since `origin/main` affects,
-`pnpm test:changed`). Every test: `pnpm test`. Browser tests: `pnpm e2e` (after `pnpm build`). The repository has no CI.
+`pnpm test:changed`). Every test: `pnpm test`. Browser tests: `pnpm e2e` (after `pnpm build`; needs a globally installed Playwright with Chromium). The repository has no CI.
 
 ## Deploy with Docker
 

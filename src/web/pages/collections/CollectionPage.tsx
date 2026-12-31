@@ -88,7 +88,7 @@ function Items({ collection }: { collection: Collection }) {
     .map((f) => {
       const type = f.field === 'reviewed' ? 'boolean' : collection.fields.find((x) => x.key === f.field)?.type;
       if (!needsValue(f.op)) return { field: f.field, op: f.op };
-      const value = type === 'number' || type === 'money' ? Number(f.value) : type === 'boolean' ? f.value === 'true' : f.value;
+      const value = type === 'number' || type === 'money' ? Number(f.value) : type === 'boolean' ? String(f.value) === 'true' : f.value;
       return { ...f, value };
     });
   const query = new URLSearchParams({ sort: config.sort, dir: config.dir });
@@ -147,6 +147,12 @@ function Items({ collection }: { collection: Collection }) {
     }
   }
 
+  /** A group is named by its field value as the cards show it, not by the raw key. */
+  const groupLabel = (first: Item, key: string) => {
+    const stored = first.data[config.groupBy!];
+    if (typeof stored === 'boolean') return stored ? 'Yes' : 'No';
+    return formatValue(stored) || key;
+  };
   const statusLabel = (key: string | null) => collection.statuses.find((s) => s.key === key)?.label ?? key ?? '';
   const titleButton = (item: Item) => (
     <button type="button" className="link item-title" onClick={() => open(item.id)}>
@@ -314,7 +320,7 @@ function Items({ collection }: { collection: Collection }) {
           </select>
         </label>
         <button type="button" onClick={() => change({ dir: config.dir === 'asc' ? 'desc' : 'asc' })}>
-          {config.dir === 'asc' ? 'Ascending' : 'Descending'}
+          Sort: {config.dir === 'asc' ? 'ascending' : 'descending'}
         </button>
         <label className="inline">
           Group by
@@ -437,7 +443,7 @@ function Items({ collection }: { collection: Collection }) {
         {(data) =>
           data.total === 0 ? (
             <p>
-              No items match.{' '}
+              {filters.length || status || search || reviewed ? 'No items match.' : 'No items yet.'}{' '}
               <button type="button" onClick={() => open('new')}>
                 Add an item
               </button>
@@ -452,7 +458,7 @@ function Items({ collection }: { collection: Collection }) {
                 ? data.groups.map((g) => (
                     <section key={g.key}>
                       <h2>
-                        {g.key === '' ? 'No value' : config.groupBy === 'status' ? statusLabel(g.key) : g.key} ({g.items.length})
+                        {g.key === '' ? 'No value' : config.groupBy === 'status' ? statusLabel(g.key) : groupLabel(g.items[0]!, g.key)} ({g.items.length})
                       </h2>
                       {render(g.items)}
                     </section>

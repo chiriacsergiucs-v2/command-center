@@ -373,6 +373,8 @@ export function updateItem(
   patch: { version?: number; title?: string; data?: Data; status?: string | null; reviewed?: boolean },
   actor: string,
   summary?: string,
+  // Already validated: stored entries may hold options the fields no longer have.
+  validated = false,
 ): Item {
   return db.transaction(() => {
     const row = itemRow(db, itemId, collection.id);
@@ -380,7 +382,7 @@ export function updateItem(
       throw new AppError(409, 'Item was changed by someone else', { current: toItem(collection, row) });
     if (row.merged_into_id) throw new AppError(409, 'Item was merged into another item', { mergedIntoId: row.merged_into_id });
     const before = JSON.parse(row.data_json) as Data;
-    const changes = patch.data ? validateData(db, collection, patch.data, false) : {};
+    const changes = !patch.data ? {} : validated ? patch.data : validateData(db, collection, patch.data, false);
     const data = clean({ ...before, ...changes });
     const title = patch.title ?? row.title;
     const status = patch.status === undefined ? row.status_id : statusId(collection, patch.status);
@@ -531,7 +533,7 @@ export function updateFromFinding(db: Db, collection: Collection, itemId: string
     const statusKept = hand.status && !!status && statusId(collection, status) !== itemRow(db, itemId).status_id;
     if (changed.length || nextStatus) {
       const patch = Object.fromEntries(changed.map((k) => [k, merged[k]]));
-      updateItem(db, collection, itemId, { data: patch, status: nextStatus, ...(changed.length ? { reviewed: false } : {}) }, actor);
+      updateItem(db, collection, itemId, { data: patch, status: nextStatus, ...(changed.length ? { reviewed: false } : {}) }, actor, undefined, true);
     }
     if (Object.keys(withheld).length) keepFinding(db, collection, itemId, withheld, actor);
     // `changed` lists only values that disagree with an earlier one: those are contradictions.

@@ -12,7 +12,29 @@ interface Entry {
 }
 
 const PAGE = 100;
-const GROUPS = ['account', 'auth', 'collection', 'data', 'item', 'job', 'prompt', 'rule', 'session', 'token'];
+const GROUPS = [
+  'account',
+  'anthropic',
+  'auth',
+  'collection',
+  'component_group',
+  'dashboard',
+  'data',
+  'decision',
+  'entity',
+  'execution',
+  'item',
+  'job',
+  'pipeline',
+  'prompt',
+  'publish',
+  'record',
+  'rule',
+  'session',
+  'snippet',
+  'token',
+  'view',
+];
 
 export function AuditLog() {
   const [group, setGroup] = useState('');

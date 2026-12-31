@@ -78,7 +78,7 @@ function Form({
   return (
     <section className="card">
       <h2>{initial ? 'Edit snippet' : 'New snippet'}</h2>
-      <form className="ps-form" onSubmit={submit}>
+      <form className="ps-form" onSubmit={submit} inert={action.busy}>
         <label>
           Kind
           <select value={kind} onChange={(e) => setKind(e.target.value as SnippetKind)}>

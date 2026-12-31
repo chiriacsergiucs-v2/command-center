@@ -29,6 +29,8 @@ function sandboxed(script: vm.Script, pattern: string, flags: string, input: str
     Object.assign(sandbox, { pattern, flags, input: input.slice(0, MAX_REGEX_INPUT) });
     return script.runInContext(sandbox, { timeout });
   } catch (e) {
+    // A pattern saved before it was checked with the 'u' flag. The error comes from the sandbox realm.
+    if ((e as Error).name === 'SyntaxError') throw new AppError(422, `Invalid regular expression: ${(e as Error).message}`);
     if ((e as { code?: string }).code !== 'ERR_SCRIPT_EXECUTION_TIMEOUT') throw e;
     throw tooLong();
   } finally {
@@ -130,8 +132,14 @@ export function selectSessions(db: Db, filter: SessionFilter): { id: string; rev
   if (filter.repo) add("s.repo_id IN (SELECT id FROM projects WHERE kind = 'repo' AND name = ?)", filter.repo);
   if (filter.tag) add('s.id IN (SELECT session_id FROM session_tags WHERE tag = ?)', filter.tag);
   if (filter.status) add('s.status = ?', filter.status);
-  if (filter.from) add('s.started_at >= ?', filter.from);
-  if (filter.to) add('s.started_at <= ?', filter.to);
+  // Compared as text with stored ISO timestamps, so both bounds take that form; a date-only end includes its day.
+  const instant = (value: string) => {
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) throw new AppError(422, `Invalid date: ${value}`);
+    return date.toISOString();
+  };
+  if (filter.from) add('s.started_at >= ?', instant(filter.from));
+  if (filter.to) add('s.started_at <= ?', instant(filter.to.length === 10 ? `${filter.to}T23:59:59.999Z` : filter.to));
   return db.prepare(`SELECT s.id, s.current_revision AS revision FROM sessions s WHERE ${where.join(' AND ')} ORDER BY s.started_at`).all(...args) as {
     id: string;
     revision: number;

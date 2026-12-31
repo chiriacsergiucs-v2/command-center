@@ -46,6 +46,19 @@ type ExportFile = z.infer<typeof exportFile>;
 
 const snippetRefs = (text: string) => [...text.matchAll(/\{\{snippet:([A-Za-z0-9_-]{1,64})\}\}/g)].map((m) => m[1]!);
 
+/** A group inlined twice must not repeat its component ids in the file. */
+function freshIds(list: Component[]): Component[] {
+  const ids = new Map(flatten(list).map((c) => [c.id, newId()]));
+  const copy = (items: Component[]): Component[] =>
+    items.map((c) => ({
+      ...c,
+      id: ids.get(c.id)!,
+      ...(c.requires ? { requires: ids.get(c.requires) ?? c.requires } : {}),
+      ...(c.children ? { children: copy(c.children) } : {}),
+    }));
+  return copy(list);
+}
+
 /** Exports the chosen prompts (all when none given) with every snippet and nested prompt they refer to. */
 export function exportPrompts(db: Db, ids?: string[]): ExportFile {
   const queue = ids?.length ? [...ids] : (db.prepare('SELECT id FROM prompts ORDER BY created_at').all() as { id: string }[]).map((r) => r.id);
@@ -59,7 +72,7 @@ export function exportPrompts(db: Db, ids?: string[]): ExportFile {
       if (c.kind === 'template' && c.refId) queue.push(c.refId);
       // Referenced groups are inlined so the file is self-contained.
       if (c.kind === 'group' && !c.children?.length && c.refId && depth < 10) {
-        c.children = lib.group(c.refId) ?? [];
+        c.children = freshIds(lib.group(c.refId) ?? []);
         collect(c.children, depth + 1);
       }
       for (const ref of snippetRefs(c.text ?? '')) snippetIds.add(ref);
