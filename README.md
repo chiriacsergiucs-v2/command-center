@@ -78,7 +78,8 @@ docker compose start app
 ```
 
 Use the same `DATA_DIR` as the server. Restore checks the file's integrity, refuses a backup written
-by a newer version, and keeps the previous database as `app.db.before-restore-<timestamp>`.
+by a newer version, and keeps the previous database as `app.db.before-restore-<timestamp>`. Browsers
+sign in again, revoked API tokens stay revoked and your current password stays in force.
 
 ## Environment variables
 

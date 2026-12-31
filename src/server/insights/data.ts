@@ -1,5 +1,4 @@
 import type { Db } from '../db.js';
-import { ftsQuery } from '../search.js';
 
 const STALE_DAYS = 90;
 const FEW_ITEMS = 3;
@@ -491,7 +490,7 @@ export interface Hit {
 
 export function retrieve(db: Db, question: string): { claims: Claim[]; sources: Hit[] } {
   const words = keywords(question);
-  if (words.length === 0 || !ftsQuery(words.join(' '))) return { claims: [], sources: [] };
+  if (words.length === 0) return { claims: [], sources: [] };
   const match = words.map((w) => `"${w}"*`).join(' OR ');
   const rows = db
     .prepare(

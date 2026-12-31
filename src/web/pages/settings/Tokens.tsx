@@ -167,6 +167,7 @@ export function Tokens() {
             pattern="[A-Za-z0-9][A-Za-z0-9._\-]*"
             title="Letters, digits, dot, underscore and hyphen; starts with a letter or digit"
             autoCapitalize="none"
+            spellCheck={false}
           />
         </label>
         <label>

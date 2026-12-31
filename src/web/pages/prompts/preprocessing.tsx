@@ -2,6 +2,7 @@ import { type FormEvent, useState } from 'react';
 import { AI_STEP_KINDS, PRE_STEP_KINDS, type PreprocessResult, type PreStepKind } from '../../../shared/prompts.js';
 import { api } from '../../api';
 import { useDiscardGuard } from '../../discard';
+import { AddSelect } from '../collections/util';
 import { Confirm, DiffView, ErrorNote, KeyRequired, label, newId, SortableList, useAction, useLoad } from './common';
 import type { Prompt, Snippet } from './types';
 
@@ -254,10 +255,9 @@ function PipelineEditor({
           );
         }}
       />
-      <select
-        aria-label="Add step"
-        value=""
-        onChange={(e) => change({ steps: [...pipeline.steps, { id: newId(), kind: e.target.value as PreStepKind, config: {}, usesAi: false }] })}
+      <AddSelect
+        label="Add step"
+        onAdd={(kind) => change({ steps: [...pipeline.steps, { id: newId(), kind: kind as PreStepKind, config: {}, usesAi: false }] })}
       >
         <option value="">+ Add step…</option>
         {PRE_STEP_KINDS.map((k) => (
@@ -265,7 +265,7 @@ function PipelineEditor({
             {label(k)}
           </option>
         ))}
-      </select>
+      </AddSelect>
       <div className="toolbar">
         <button type="submit" disabled={action.busy}>
           Save pipeline

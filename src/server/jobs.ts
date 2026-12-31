@@ -18,7 +18,7 @@ export type JobHandler = (job: Job) => void | Promise<void>;
 const LEASE_MS = 120_000;
 const HEARTBEAT_MS = 30_000;
 const GRACE_MS = HEARTBEAT_MS;
-const MAX_DEPTH = 3;
+export const MAX_DEPTH = 3;
 
 export class PermanentError extends Error {}
 

@@ -2,7 +2,7 @@ import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom';
 import type { Collection, Item } from '../../../shared/collections';
 import { ApiError, api } from '../../api';
-import { useDiscardGuard } from '../../discard';
+import { useDiscardGuard, useKeepFocus } from '../../discard';
 import { cleanValue, FieldInput, formatValue } from './FieldInput';
 import { ConfirmButton, ErrorNote, errorText, send, useLoad } from './util';
 
@@ -36,9 +36,10 @@ interface Edits {
 const noEdits: Edits = { data: {} };
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
-/** `itemId` "new" creates an item. */
+/** Set by a create until the drawer of the new item has mounted. */
 let justCreated = '';
 
+/** `itemId` "new" creates an item. */
 export function ItemDrawer({
   collection,
   itemId,
@@ -65,6 +66,7 @@ export function ItemDrawer({
     justCreated = '';
   }, []);
   const [busy, setBusy] = useState(false);
+  useKeepFocus(busy);
   const [mergeId, setMergeId] = useState('');
   const dialog = useRef<HTMLDialogElement>(null);
 
@@ -158,6 +160,12 @@ export function ItemDrawer({
       className="drawer"
       aria-label={isNew ? 'New item' : title}
       onClose={onClose}
+      // Chrome closes on a second Escape whatever onCancel does, so the key itself is stopped.
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape' || !unsaved) return;
+        e.preventDefault();
+        close();
+      }}
       onCancel={(e) => {
         if (!unsaved) return;
         e.preventDefault();

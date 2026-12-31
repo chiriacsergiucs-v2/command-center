@@ -3,6 +3,7 @@ import vm from 'node:vm';
 import type { EvalContext, SessionFilter } from '../../shared/rules.js';
 import type { Db } from '../db.js';
 import { AppError } from '../errors.js';
+import { sessionTags } from '../ingestion/store.js';
 
 const MAX_REGEX_INPUT = 100_000;
 const REGEX_TIMEOUT_MS = 50;
@@ -70,7 +71,7 @@ export function loadSession(db: Db, sessionId: string): SessionData | null {
     .get(sessionId) as (Record<string, string | null> & { current_revision: number; is_execution: number }) | undefined;
   if (!s) return null;
   const messages = db.prepare('SELECT id, idx, role, content FROM messages WHERE session_id = ? ORDER BY idx').all(sessionId) as Message[];
-  const tags = (db.prepare('SELECT tag FROM session_tags WHERE session_id = ?').all(sessionId) as { tag: string }[]).map((t) => t.tag);
+  const tags = sessionTags(db, sessionId);
   const fields: Record<string, unknown[]> = {};
   const items = db
     .prepare(

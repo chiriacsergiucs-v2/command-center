@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { DiffPart } from '../../../shared/prompts.js';
 import { ApiError, api } from '../../api';
+import { usd } from '../execution/shared';
 import { Confirm, DiffView, ErrorNote, useAction, useLoad, when } from './common';
 import type { Version } from './types';
 
@@ -173,7 +174,7 @@ export function Runs({ promptId }: { promptId: string }) {
               <td>v{e.promptVersion}</td>
               <td>{e.model}</td>
               <td>{e.status}</td>
-              <td>{e.costUsdMicros == null ? '–' : `$${(e.costUsdMicros / 1e6).toFixed(4)}`}</td>
+              <td>{e.costUsdMicros == null ? '–' : usd(e.costUsdMicros)}</td>
             </tr>
           ))}
         </tbody>

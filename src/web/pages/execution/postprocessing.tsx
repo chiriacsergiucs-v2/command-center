@@ -2,6 +2,7 @@ import { type FormEvent, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../api';
 import { useDiscardGuard } from '../../discard';
+import { AddSelect } from '../collections/util';
 import { Confirm, ErrorNote, label, newId, SortableList, useAction, useLoad, when } from '../prompts/common';
 import type { Prompt } from '../prompts/types';
 
@@ -278,11 +279,10 @@ function Editor({
           </div>
         )}
       />
-      <select
-        aria-label="Add step"
-        value=""
-        onChange={(e) => {
-          const kind = e.target.value as Kind;
+      <AddSelect
+        label="Add step"
+        onAdd={(value) => {
+          const kind = value as Kind;
           change({ steps: [...pipeline.steps, { id: newId(), kind, config: DEFAULTS[kind] }] });
         }}
       >
@@ -292,7 +292,7 @@ function Editor({
             {label(k)}
           </option>
         ))}
-      </select>
+      </AddSelect>
       <div className="toolbar">
         <button type="submit" disabled={action.busy}>
           Save pipeline

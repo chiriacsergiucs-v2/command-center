@@ -81,6 +81,8 @@
   margin-top: 12px;
 }
 .message {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 120px;
   border: 1px solid var(--line);
   border-left: 4px solid var(--line);
   border-radius: 8px;
@@ -131,7 +133,7 @@ button.danger {
   background: #b42318;
   border-color: #b42318;
 }
-.confirm {
+.confirm.stack {
   border: 1px solid #b42318;
   border-radius: 8px;
   padding: 12px;

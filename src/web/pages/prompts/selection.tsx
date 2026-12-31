@@ -1,6 +1,7 @@
 import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { type DiffPart, type ProtectedSpan, SNIPPET_KINDS } from '../../../shared/prompts.js';
 import { api } from '../../api';
+import { useKeepFocus } from '../../discard';
 import { Confirm, ErrorNote, isStale, label, StaleNote, useAction, useLoad } from './common';
 import type { Snippet, Version } from './types';
 
@@ -76,7 +77,7 @@ function ProposalReview({
     });
   return (
     <section className="card" aria-label="Proposed change">
-      <h3>Proposed change ({changes})</h3>
+      <h2>Proposed change ({changes})</h2>
       <p className="ps-muted">Press a change to accept or reject it.</p>
       <div className="ps-text">
         {pieces.map((p, i) =>
@@ -189,6 +190,7 @@ export function TextEditor({
   const dirty = draft !== shownBody;
   const [reviewBusy, setReviewBusy] = useState(false);
   const busy = action.busy || reviewBusy;
+  useKeepFocus(busy);
   // A pending request creates a version too, which remounts both tabs: it counts as unsaved work.
   useEffect(() => onDirty(dirty || busy), [dirty, busy, onDirty]);
   const start = storedOffset(version.body, selection.start);
@@ -380,14 +382,14 @@ export function TextEditor({
             <label>
               Switch name (optional)
               {/* biome-ignore lint/a11y/noAutofocus: the user just opened this form, so focus moves to its first field */}
-              <input name="name" pattern="[A-Za-z_][A-Za-z0-9_]{0,63}" autoFocus />
+              <input name="name" pattern="[A-Za-z_][A-Za-z0-9_]{0,63}" title="Letters, digits and _, not starting with a digit" autoFocus />
             </label>
           )}
           {mode === 'variable' && (
             <label>
               Variable name
               {/* biome-ignore lint/a11y/noAutofocus: the user just opened this form, so focus moves to its first field */}
-              <input name="name" required pattern="[A-Za-z_][A-Za-z0-9_]{0,63}" autoFocus />
+              <input name="name" required pattern="[A-Za-z_][A-Za-z0-9_]{0,63}" title="Letters, digits and _, not starting with a digit" autoFocus />
             </label>
           )}
           {mode === 'snippet' && (
@@ -475,7 +477,7 @@ export function TextEditor({
 
       {version.protectedSpans.length > 0 && (
         <section aria-label="Protected text">
-          <h3>🔒 Protected text</h3>
+          <h2>🔒 Protected text</h2>
           <ul className="ps-list">
             {version.protectedSpans.map((s) => (
               <li key={s.start} className="card ps-head">

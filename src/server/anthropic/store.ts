@@ -4,6 +4,8 @@ import path from 'node:path';
 import { config } from '../config.js';
 import { type Db, now } from '../db.js';
 
+export const NO_USAGE = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+
 export const DEFAULT_MODEL = 'claude-opus-5-6';
 const DEFAULT_MONTHLY_LIMIT_USD = 20;
 const DEFAULT_TOKEN_CAP = 200_000;

@@ -157,12 +157,14 @@ describe('restore', () => {
     cli(data, 'restore', file);
     const live = openDb(path.join(data, 'app.db'));
     live.prepare("UPDATE api_tokens SET revoked_at = '2026-01-02T00:00:00Z'").run();
+    live.prepare("UPDATE users SET password_hash = 'changed-since'").run();
     expect(() => cli(data, 'restore', file)).toThrow(/in use/);
     live.close();
     cli(data, 'restore', file);
     const restored = openDb(path.join(data, 'app.db'));
     expect(restored.prepare('SELECT revoked_at FROM api_tokens').all()).toEqual([{ revoked_at: '2026-01-02T00:00:00Z' }]);
     expect(restored.prepare('SELECT COUNT(*) AS n FROM sessions_auth').get()).toEqual({ n: 0 });
+    expect(restored.prepare('SELECT password_hash FROM users').all()).toEqual([{ password_hash: 'changed-since' }]);
     restored.close();
   });
 });

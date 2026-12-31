@@ -1,6 +1,7 @@
 import { type ReactNode, useState } from 'react';
 import type { Collection } from '../../../shared/collections';
 import { type Action, entityKinds, usesAi } from '../../../shared/rules';
+import { AddSelect } from '../collections/util';
 import { nextId } from './model';
 import { SortableList } from './Sortable';
 
@@ -29,7 +30,7 @@ export interface Choices {
   prompts: { id: string; title: string }[];
 }
 
-export function newAction(kind: Action['kind'], choices: Choices): Action {
+function newAction(kind: Action['kind'], choices: Choices): Action {
   const collection = choices.collections[0]?.slug ?? '';
   const mode = 'deterministic' as const;
   switch (kind) {
@@ -119,14 +120,14 @@ function Values({
         );
       })}
       {unused.length > 0 && (
-        <select aria-label="Add field value" value="" onChange={(e) => e.target.value && onChange({ ...values, [e.target.value]: '' })}>
+        <AddSelect label="Add field value" onAdd={(key) => onChange({ ...values, [key]: '' })}>
           <option value="">Add a field value…</option>
           {unused.map((f) => (
             <option key={f.key} value={f.key}>
               {f.label}
             </option>
           ))}
-        </select>
+        </AddSelect>
       )}
     </fieldset>
   );
@@ -315,11 +316,10 @@ export function ActionsEditor({ actions, choices, onChange }: { actions: ActionD
           </div>
         )}
       </SortableList>
-      <select
-        aria-label="Add action"
-        value=""
+      <AddSelect
+        label="Add action"
         disabled={actions.length >= 20}
-        onChange={(e) => e.target.value && onChange([...actions, { id: nextId(), action: newAction(e.target.value as Action['kind'], choices) }])}
+        onAdd={(kind) => onChange([...actions, { id: nextId(), action: newAction(kind as Action['kind'], choices) }])}
       >
         <option value="">Add an action…</option>
         {Object.entries(actionLabels).map(([k, n]) => (
@@ -327,7 +327,7 @@ export function ActionsEditor({ actions, choices, onChange }: { actions: ActionD
             {n}
           </option>
         ))}
-      </select>
+      </AddSelect>
     </div>
   );
 }

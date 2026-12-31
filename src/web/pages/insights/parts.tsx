@@ -33,7 +33,7 @@ export function ClaimCard({ claim }: { claim: Claim }) {
   return (
     <div className="wrap">
       <strong>{claim.entity ?? 'Unknown subject'}</strong> — {claim.predicate}: {claim.value}
-      <div className="muted">observed {claim.observedAt.slice(0, 10)}</div>
+      <div className="muted">observed {new Date(claim.observedAt).toLocaleDateString(undefined, { timeZone: 'UTC' })}</div>
       {claim.sources.map((s, i) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: read-only list replaced as a whole, never reordered; items can repeat so content is no key
         <SourceLink key={i} source={s} />

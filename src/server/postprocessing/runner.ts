@@ -187,7 +187,7 @@ type Planned = (apply: ApplyEnv) => void;
 const items = z.array(quoted).max(50);
 
 const listFromModel = async (env: ActionEnv, task: string) =>
-  askJson(env.db, env.ai, request(env, task, undefined, 'postprocess'), object({ items: array(quotedSchema) }), (raw) => z.object({ items }).parse(raw).items);
+  askJson(env.ai, request(env, task, undefined, 'postprocess'), object({ items: array(quotedSchema) }), (raw) => z.object({ items }).parse(raw).items);
 
 const records = (env: ActionEnv, kind: RecordKind, list: z.infer<typeof items>, data: object = {}) => writeRecords(env, kind, list, data);
 
@@ -207,7 +207,6 @@ async function plan(ctx: Context, step: PostStep): Promise<Planned> {
     case 'evaluate': {
       const c = config as z.infer<typeof postStepConfigs.evaluate>;
       const result = await askJson(
-        env.db,
         env.ai,
         request(
           env,
@@ -235,7 +234,7 @@ async function plan(ctx: Context, step: PostStep): Promise<Planned> {
       const checker = z.object(
         Object.fromEntries(c.fields.map((f) => [f.key, f.type === 'number' ? z.number() : f.type === 'boolean' ? z.boolean() : z.string().max(20_000)])),
       );
-      const output = await askJson(env.db, env.ai, request(env, c.instructions, undefined, 'postprocess'), shape, (raw) => checker.parse(raw));
+      const output = await askJson(env.ai, request(env, c.instructions, undefined, 'postprocess'), shape, (raw) => checker.parse(raw));
       return () => void records(env, 'structured_output', [{ text: JSON.stringify(output).slice(0, 4000) }], { output });
     }
     case 'follow_ups': {
@@ -290,7 +289,6 @@ async function plan(ctx: Context, step: PostStep): Promise<Planned> {
         .prepare('SELECT p.session_id AS id FROM executions e JOIN executions p ON p.id = e.parent_execution_id WHERE e.session_id = ?')
         .get(session.id) as { id: string | null } | undefined;
       const text = await askJson(
-        env.db,
         env.ai,
         request(
           { ...env, calls: { ...env.calls, sources: earlier?.id ? [session.id, earlier.id] : undefined } },

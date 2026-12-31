@@ -4,7 +4,7 @@ import { ErrorNote, KeyRequired, useLoad, when } from '../prompts/common';
 import type { Detail, Prompt } from '../prompts/types';
 import { type Execution, LiveOutput, usd, useTurn } from './shared';
 
-export interface AnthropicState {
+interface AnthropicState {
   configured: boolean;
   defaultModel: string;
   monthlyLimitUsd: number | null;

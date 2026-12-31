@@ -10,7 +10,7 @@ export interface FieldLike {
   options?: FieldOptions | null;
 }
 
-export const isEmpty = (v: unknown): boolean => v === null || v === undefined || v === '' || (Array.isArray(v) && v.length === 0);
+const isEmpty = (v: unknown): boolean => v === null || v === undefined || v === '' || (Array.isArray(v) && v.length === 0);
 
 export function formatValue(value: unknown): string {
   if (isEmpty(value)) return '';

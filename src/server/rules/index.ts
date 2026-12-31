@@ -6,10 +6,8 @@ import type { Module } from '../app.js';
 import { audit } from '../audit.js';
 import type { AuthEnv } from '../auth.js';
 import { type Db, now } from '../db.js';
-import { createHandlers, previewRule, reprocess } from './engine.js';
+import { previewRule, reprocess } from './engine.js';
 import { createRule, getRule, updateRule } from './store.js';
-
-export const ruleJobHandlers = (db: Db, ai: AiProvider) => createHandlers(db, ai);
 
 export function ruleModules(db: Db, ai: AiProvider): Module[] {
   const app = new Hono<AuthEnv>();

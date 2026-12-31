@@ -49,10 +49,10 @@ export function ListPage() {
                         type="checkbox"
                         checked={r.enabled}
                         disabled={pending === r.id}
-                        aria-label={`Enable ${r.name}`}
+                        aria-label={`Enabled: ${r.name}`}
                         onChange={(e) => void toggle(r, e.target.checked)}
                       />
-                      {r.enabled ? 'On' : 'Off'}
+                      Enabled
                     </label>
                     <Link to={`/rules/${r.id}`}>{r.name}</Link>
                     {needsAi(r) && <span className="badge warn">{aiAvailable ? 'AI' : 'AI unavailable'}</span>}

@@ -58,7 +58,9 @@ export function PublishFields() {
                       required
                       maxLength={60}
                       pattern="[a-z][a-z0-9_]*"
+                      title="Lowercase letters, digits and _, starting with a letter"
                       autoCapitalize="none"
+                      spellCheck={false}
                       onChange={(e) => change(f.row, { key: e.target.value })}
                     />
                   </label>

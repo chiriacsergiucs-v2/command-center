@@ -82,7 +82,7 @@ export function Preview({ build }: { build: () => RuleDefinition | null }) {
           <option value="">Choose…</option>
           {sessions.data?.sessions.map((s) => (
             <option key={s.id} value={s.id}>
-              {s.started_at.slice(0, 10)} {s.title ?? s.id}
+              {new Date(s.started_at).toLocaleDateString(undefined, { timeZone: 'UTC' })} {s.title ?? s.id}
             </option>
           ))}
         </select>
@@ -92,39 +92,41 @@ export function Preview({ build }: { build: () => RuleDefinition | null }) {
       <button type="button" disabled={!sessionId || busy} onClick={() => void run()}>
         {busy ? 'Running…' : 'Run preview'}
       </button>
-      {result && (
-        <div className="stack" role="status">
-          <p>
-            <strong>{result.data.matched === null ? 'Undecided' : result.data.matched ? 'Matches' : 'Does not match'}</strong>
-            {!result.data.inScope && ' — but this conversation is outside the rule scope, so it would not run'}
-            {' · '}
-            <Link to={`/sessions/${result.sessionId}`}>Open conversation</Link>
-          </p>
-          {result.data.waiting && (
-            <>
-              <AiNotice available={false} />
-              <p>Waiting: {result.data.waiting}</p>
-            </>
-          )}
-          <h3>Trace</h3>
-          <TraceTree trace={result.data.trace} />
-          <h3>Actions that would run</h3>
-          {result.data.plannedActions.length === 0 ? (
-            <p>None.</p>
-          ) : (
-            <ol>
-              {result.data.plannedActions.map((a, i) => (
-                // biome-ignore lint/suspicious/noArrayIndexKey: read-only list replaced as a whole, never reordered; items can repeat so content is no key
-                <li key={i}>
-                  {actionLabels[a.kind]}
-                  {a.usesAi && <span className="badge warn">AI</span>}
-                  {a.blocked && ` — blocked: ${a.blocked}`}
-                </li>
-              ))}
-            </ol>
-          )}
-        </div>
-      )}
+      <div role="status">
+        {result && (
+          <div className="stack">
+            <p>
+              <strong>{result.data.matched === null ? 'Undecided' : result.data.matched ? 'Matches' : 'Does not match'}</strong>
+              {!result.data.inScope && ' — but this conversation is outside the rule scope, so it would not run'}
+              {' · '}
+              <Link to={`/sessions/${result.sessionId}`}>Open conversation</Link>
+            </p>
+            {result.data.waiting && (
+              <>
+                <AiNotice available={false} />
+                <p>Waiting: {result.data.waiting}</p>
+              </>
+            )}
+            <h3>Trace</h3>
+            <TraceTree trace={result.data.trace} />
+            <h3>Actions that would run</h3>
+            {result.data.plannedActions.length === 0 ? (
+              <p>None.</p>
+            ) : (
+              <ol>
+                {result.data.plannedActions.map((a, i) => (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: read-only list replaced as a whole, never reordered; items can repeat so content is no key
+                  <li key={i}>
+                    {actionLabels[a.kind]}
+                    {a.usesAi && <span className="badge warn">AI</span>}
+                    {a.blocked && ` — blocked: ${a.blocked}`}
+                  </li>
+                ))}
+              </ol>
+            )}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

@@ -95,7 +95,13 @@ export function ListPage() {
         </label>
         <label>
           Short address (slug){template && ' (optional)'}
-          <input required={!template} pattern="[a-z0-9][a-z0-9\-]{0,59}" value={finalSlug} onChange={(e) => setSlug(e.target.value)} />
+          <input
+            required={!template}
+            pattern="[a-z0-9][a-z0-9\-]{0,59}"
+            title="Lowercase letters, digits and hyphens, starting with a letter or digit"
+            value={finalSlug}
+            onChange={(e) => setSlug(e.target.value)}
+          />
         </label>
         <ErrorNote error={error || templates.error} />
         <button type="submit" disabled={busy}>
