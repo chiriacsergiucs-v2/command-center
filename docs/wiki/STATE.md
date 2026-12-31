@@ -12,6 +12,8 @@ or an ADR is linked, not copied.
   are listed in `vitest.config.ts` (`forceRerunTriggers`).
 - Agents and skills are synced from the ai-config skeleton (core and react-web packs), without its shared `CLAUDE` rules
   and hooks (user, 2026-12-31).
+- `maker` has its picks checked by `maker-counter` when it assigns agents to three or more tasks of a goal (user,
+  2026-12-31). The check suggests; `maker` decides; nobody edits an agent file from its log without the user's approval.
 
 ## Failed approaches
 
