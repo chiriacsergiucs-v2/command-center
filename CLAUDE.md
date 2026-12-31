@@ -4,12 +4,29 @@
 
 - `.claude/rules/` — rules that load only when a matching file is read or edited: `server.md`, `ai.md`,
   `migrations.md`, `web.md`. When planning without touching those paths, read the file yourself.
+- `.claude/agents/` and `.claude/skills/` — agents and skills synced from the `ai-config` skeleton
+  (`.claude/skeleton.lock.json`); `maker` picks from the agents. This file wins over them, and a command they name that
+  this project lacks (`npm`, `npx`, ESLint, Prettier) means the matching row under "Commands".
 - `.claude/hooks/` — the session hooks wired in `.claude/settings.json`:
   `cloud-bootstrap.sh` (recent commits and the wiki index at start; installs RTK in a cloud session),
   `guard.mjs` and `rtk.mjs` (see "Session memory, context and tools"),
   `compact-state.sh` and `compact-instructions.md` (what a compaction must keep, and the git state printed after it),
   `format-edit.mjs` (formats each edited file) and `stop-check.mjs` (format, lint and type-check of changed
   files before a turn ends; blocks once); these files are copied from the `ai-config` skeleton.
+
+## Commands
+
+The `verify` skill runs these rows top to bottom. The repository has no CI, so they are the only checks.
+
+| Check      | Command                          |
+| ---------- | -------------------------------- |
+| Install    | `pnpm install --frozen-lockfile` |
+| Lint       | `pnpm lint`                      |
+| Type-check | `pnpm typecheck`                 |
+| Build      | `pnpm build`                     |
+| Test       | `pnpm test:changed`              |
+
+`pnpm lint` also checks formatting; `pnpm format` fixes both. Every test: `pnpm test`.
 
 ## Coding conduct
 
