@@ -81,6 +81,8 @@
   margin-top: 12px;
 }
 .message {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 120px;
   border: 1px solid var(--line);
   border-left: 4px solid var(--line);
   border-radius: 8px;

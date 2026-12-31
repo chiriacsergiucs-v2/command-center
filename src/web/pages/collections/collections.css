@@ -134,6 +134,7 @@ button.danger {
   overflow-wrap: anywhere;
 }
 .drawer {
+  overscroll-behavior: contain;
   margin: 0 0 0 auto;
   height: 100%;
   max-height: 100%;

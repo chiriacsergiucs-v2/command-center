@@ -111,7 +111,8 @@ async function workflow(browser, width) {
     await page.getByRole('link', { name: 'New rule' }).click();
     await page.getByLabel('Name', { exact: true }).fill('Collect parts');
     await page.getByLabel('Value', { exact: true }).fill('gearbox');
-    await page.getByLabel('Add action').selectOption('add_item');
+    await page.getByRole('combobox', { name: 'Add action' }).selectOption('add_item');
+    await button('Add action').click();
     await page.getByRole('combobox', { name: /^Collection/ }).selectOption('spare-parts');
     await fits('rule editor');
     await button('Save rule').click();

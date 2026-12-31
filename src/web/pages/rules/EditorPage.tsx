@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import type { Collection } from '../../../shared/collections';
 import { type RuleDefinition, ruleSchema } from '../../../shared/rules';
 import { ApiError, api } from '../../api';
-import { useKeepFocus } from '../../discard';
+import { useKeepFocus, useUnloadWarning } from '../../discard';
 import { AiNotice, ConfirmButton, ErrorNote, errorText, send, useLoad } from '../collections/util';
 import { type ActionDraft, ActionsEditor, type Choices } from './ActionsEditor';
 import { ConditionNode } from './ConditionBuilder';
@@ -79,6 +79,7 @@ const toDefinition = (d: Draft) => ({
 function Editor({ rule, choices, aiAvailable }: { rule: Rule | null; choices: Choices; aiAvailable: boolean }) {
   const navigate = useNavigate();
   const [draft, setDraft] = useState(() => fromRule(rule));
+  const [initialDraft] = useState(draft);
   const [version, setVersion] = useState(rule?.version);
   const [dirty, setDirty] = useState(!rule);
   const [problems, setProblems] = useState('');
@@ -86,6 +87,8 @@ function Editor({ rule, choices, aiAvailable }: { rule: Rule | null; choices: Ch
   const [conflict, setConflict] = useState(false);
   const [busy, setBusy] = useState(false);
   useKeepFocus(busy);
+  // A new rule is savable from the start, but there is nothing to lose until something is changed.
+  useUnloadWarning(dirty && (rule !== null || draft !== initialDraft));
   const change = (patch: Partial<Draft>) => {
     setDraft((d) => ({ ...d, ...patch }));
     setDirty(true);

@@ -160,6 +160,12 @@ export function ItemDrawer({
       className="drawer"
       aria-label={isNew ? 'New item' : title}
       onClose={onClose}
+      // Chrome closes on a second Escape whatever onCancel does, so the key itself is stopped.
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape' || !unsaved) return;
+        e.preventDefault();
+        close();
+      }}
       onCancel={(e) => {
         if (!unsaved) return;
         e.preventDefault();

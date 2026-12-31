@@ -2,6 +2,7 @@ import { type FormEvent, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import type { Component } from '../../../shared/prompts.js';
 import { api } from '../../api';
+import { useUnloadWarning } from '../../discard';
 import { ErrorNote, useAction, useLoad } from './common';
 import { Composer } from './composer';
 import { splitTags } from './library';
@@ -111,6 +112,7 @@ function Loaded({ initial }: { initial: Detail }) {
   const [textDirty, setTextDirty] = useState(false);
   const [composerDirty, setComposerDirty] = useState(false);
   const [rollingBack, setRollingBack] = useState(false);
+  useUnloadWarning(textDirty || composerDirty);
   const saved = (v: Version) => setDetail((d) => ({ prompt: { ...d.prompt, currentVersion: v.version }, version: v }));
   const id = prompt.id;
   return (

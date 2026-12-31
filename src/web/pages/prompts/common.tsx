@@ -137,6 +137,7 @@ export function Confirm({
         onClick={() => {
           setOpen(false);
           onConfirm();
+          trigger.returnFocus();
         }}
       >
         {confirmLabel}

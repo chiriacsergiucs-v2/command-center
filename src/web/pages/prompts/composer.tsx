@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { evaluateCondition, VARIABLE_NAME, withDefaults } from '../../../shared/compose.js';
 import type { Component, ComponentKind, Variable } from '../../../shared/prompts.js';
 import { api } from '../../api';
 import { useKeepFocus } from '../../discard';
+import { AddSelect } from '../collections/util';
 import { Confirm, ErrorNote, isStale, newId, SortableList, StaleNote, useAction } from './common';
 import { Preview, useLibrary } from './preview';
 import type { Version } from './types';
@@ -42,11 +43,10 @@ function AddMenu({ onAdd, shared }: { onAdd: (c: Component) => void; shared: Sha
   const { lib, promptId } = shared;
   const add = (kind: ComponentKind, extra: Partial<Component> = {}) => onAdd({ id: newId(), kind, ...extra });
   return (
-    <select
-      aria-label="Add component"
-      value=""
-      onChange={(e) => {
-        const [kind, ref] = e.target.value.split(':') as [string, string?];
+    <AddSelect
+      label="Add component"
+      onAdd={(value) => {
+        const [kind, ref] = value.split(':') as [string, string?];
         if (kind === 'text') add('text', { text: '' });
         else if (kind === 'conditional') add('conditional', { condition: '', children: [] });
         else if (kind === 'snippet') add('snippet', { refId: ref, params: {} });
@@ -82,7 +82,7 @@ function AddMenu({ onAdd, shared }: { onAdd: (c: Component) => void; shared: Sha
             </option>
           ))}
       </optgroup>
-    </select>
+    </AddSelect>
   );
 }
 
@@ -114,7 +114,7 @@ function SaveGroup({ components, lib }: { components: Component[]; lib: Lib }) {
       >
         Save as reusable group
       </button>
-      {saved && <span role="status">Saved</span>}
+      <span role="status">{saved ? 'Saved' : ''}</span>
       <ErrorNote error={action.error} />
     </div>
   );
@@ -122,6 +122,7 @@ function SaveGroup({ components, lib }: { components: Component[]; lib: Lib }) {
 
 function Fields({ component: c, set, shared }: { component: Component; set: (c: Component) => void; shared: Shared }) {
   const { lib, scope } = shared;
+  const resultId = useId();
   if (c.kind === 'text') {
     return <textarea aria-label="Component text" rows={4} value={c.text ?? ''} onChange={(e) => set({ ...c, text: e.target.value })} />;
   }
@@ -154,9 +155,16 @@ function Fields({ component: c, set, shared }: { component: Component; set: (c: 
       <>
         <label>
           Condition
-          <input value={c.condition ?? ''} maxLength={500} placeholder="lang == 'ro'" onChange={(e) => set({ ...c, condition: e.target.value })} />
+          <input
+            value={c.condition ?? ''}
+            maxLength={500}
+            placeholder="lang == 'ro'"
+            aria-invalid={Boolean(result?.error)}
+            aria-describedby={resultId}
+            onChange={(e) => set({ ...c, condition: e.target.value })}
+          />
         </label>
-        <p className={result?.error ? 'error' : 'ps-muted'}>
+        <p id={resultId} className={result?.error ? 'error' : 'ps-muted'}>
           {!result
             ? 'Enter an expression over your variables.'
             : result.error
@@ -220,6 +228,7 @@ function ComponentList({ items, onChange, shared }: { items: Component[]; onChan
 
 export function VariableList({ variables, onChange }: { variables: Variable[]; onChange: (v: Variable[]) => void }) {
   const [name, setName] = useState('');
+  const hintId = useId();
   const set = (i: number, patch: Partial<Variable>) => onChange(variables.map((v, j) => (i === j ? { ...v, ...patch } : v)));
   const valid = VARIABLE_NAME.test(name) && !variables.some((v) => v.name === name);
   const add = () => {
@@ -263,11 +272,16 @@ export function VariableList({ variables, onChange }: { variables: Variable[]; o
           placeholder="New name"
           aria-label="New name"
           aria-invalid={name !== '' && !valid}
+          aria-describedby={name !== '' && !valid ? hintId : undefined}
         />
         <button type="button" disabled={!valid} onClick={add}>
           Add
         </button>
-        {name !== '' && !valid && <span className="ps-muted">Use a new name of letters, digits and _, not starting with a digit.</span>}
+        {name !== '' && !valid && (
+          <span id={hintId} className="ps-muted">
+            Use a new name of letters, digits and _, not starting with a digit.
+          </span>
+        )}
       </div>
     </>
   );

@@ -83,6 +83,9 @@ export function App() {
 
   return (
     <div className="layout">
+      <a className="skip" href="#main">
+        Skip to content
+      </a>
       <nav aria-label="Main">
         {pages.map((page) => (
           <NavLink key={page.path} to={page.path} end={page.path === '/'}>
@@ -93,7 +96,7 @@ export function App() {
           Sign out
         </button>
       </nav>
-      <main>
+      <main id="main" tabIndex={-1}>
         {failure}
         <Routes>
           {pages.map((page) => (

@@ -74,23 +74,25 @@ export function ReprocessPanel({ url, disabled }: { url: string; disabled?: bool
       <button type="button" disabled={busy || disabled} onClick={() => void run(true)}>
         Count matching sessions
       </button>
-      {summary && (
-        <div className="stack" role="status">
-          <p>
-            {summary.sessions} session(s) × {summary.rules} rule(s) = {summary.runs} run(s); {summary.estimatedModelRuns} need a model.
-          </p>
-          {summary.estimatedModelRuns > 0 && <AiNotice available={summary.aiAvailable} />}
-          {summary.queued ? (
+      <div role="status">
+        {summary && (
+          <div className="stack">
             <p>
-              <strong>Queued.</strong> Results appear as the jobs finish.
+              {summary.sessions} session(s) × {summary.rules} rule(s) = {summary.runs} run(s); {summary.estimatedModelRuns} need a model.
             </p>
-          ) : (
-            <button type="button" className="primary" disabled={busy || disabled || summary.runs === 0} onClick={() => void run(false)}>
-              Reprocess {summary.sessions} session(s)
-            </button>
-          )}
-        </div>
-      )}
+            {summary.estimatedModelRuns > 0 && <AiNotice available={summary.aiAvailable} />}
+            {summary.queued ? (
+              <p>
+                <strong>Queued.</strong> Results appear as the jobs finish.
+              </p>
+            ) : (
+              <button type="button" className="primary" disabled={busy || disabled || summary.runs === 0} onClick={() => void run(false)}>
+                Reprocess {summary.sessions} session(s)
+              </button>
+            )}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

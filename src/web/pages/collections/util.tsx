@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useEffect, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useId, useState } from 'react';
 import { ApiError, api } from '../../api';
 import { useReturnFocus } from '../../discard';
 
@@ -70,11 +70,14 @@ export function Loadable<T>({ load, children }: { load: { data: T | null; error:
 /** Two-step inline confirmation instead of a browser dialog. */
 export function ConfirmButton({
   label,
+  name,
   confirmLabel,
   onConfirm,
   disabled,
 }: {
   label: string;
+  /** Accessible name, when the visible label alone does not say what it acts on. */
+  name?: string;
   confirmLabel: string;
   onConfirm: () => void;
   disabled?: boolean;
@@ -83,7 +86,7 @@ export function ConfirmButton({
   const trigger = useReturnFocus();
   if (!asking)
     return (
-      <button type="button" ref={trigger.ref} disabled={disabled} onClick={() => setAsking(true)}>
+      <button type="button" ref={trigger.ref} aria-label={name} disabled={disabled} onClick={() => setAsking(true)}>
         {label}
       </button>
     );
@@ -98,6 +101,7 @@ export function ConfirmButton({
         onClick={() => {
           setAsking(false);
           onConfirm();
+          trigger.returnFocus();
         }}
       >
         {confirmLabel}
@@ -112,6 +116,52 @@ export function ConfirmButton({
         Cancel
       </button>
     </span>
+  );
+}
+
+/** A select whose choice is added by its button, so that arrowing through the options adds nothing. */
+export function AddSelect({
+  label,
+  visibleLabel,
+  disabled,
+  onAdd,
+  children,
+}: {
+  label: string;
+  visibleLabel?: boolean;
+  disabled?: boolean;
+  onAdd: (value: string) => void;
+  children: ReactNode;
+}) {
+  const [value, setValue] = useState('');
+  const id = useId();
+  const select = (
+    <select id={id} aria-label={visibleLabel ? undefined : label} value={value} disabled={disabled} onChange={(e) => setValue(e.target.value)}>
+      {children}
+    </select>
+  );
+  return (
+    <div className="add-select">
+      {visibleLabel ? (
+        <label htmlFor={id}>
+          {label}
+          {select}
+        </label>
+      ) : (
+        select
+      )}
+      <button
+        type="button"
+        aria-label={label}
+        disabled={disabled || !value}
+        onClick={() => {
+          onAdd(value);
+          setValue('');
+        }}
+      >
+        Add
+      </button>
+    </div>
   );
 }
 

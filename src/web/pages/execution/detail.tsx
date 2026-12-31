@@ -25,9 +25,9 @@ function View({ data, reload }: { data: Loaded; reload: () => void }) {
       </p>
       {!busy && <Outcome execution={e} />}
       <div className="toolbar">
-        <button type="button" onClick={() => void navigate(`/execution?rerun=${e.id}`)}>
+        <Link className="button" to={`/execution?rerun=${e.id}`}>
           Re-run with edits
-        </button>
+        </Link>
         {e.sessionId && <Link to={`/sessions/${e.sessionId}`}>Open as session</Link>}
         {e.promptId && <Link to={`/prompts/${e.promptId}`}>Open prompt</Link>}
         {e.parentExecutionId && <Link to={`/execution/${e.parentExecutionId}`}>Parent execution</Link>}
@@ -52,17 +52,17 @@ function View({ data, reload }: { data: Loaded; reload: () => void }) {
         <summary>Original and processed input</summary>
         {e.params.system && (
           <>
-            <h3>System</h3>
+            <h2>System</h2>
             <pre className="ps-text card">{e.params.system}</pre>
           </>
         )}
         <div className="ps-split">
           <section>
-            <h3>Original</h3>
+            <h2>Original</h2>
             <pre className="ps-text card">{e.originalInput}</pre>
           </section>
           <section>
-            <h3>Processed</h3>
+            <h2>Processed</h2>
             <pre className="ps-text card">{e.processedInput}</pre>
           </section>
         </div>

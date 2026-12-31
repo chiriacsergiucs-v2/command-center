@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import type { Collection, Item, ItemFilter } from '../../../shared/collections';
 import { api } from '../../api';
@@ -111,8 +111,12 @@ function Items({ collection }: { collection: Collection }) {
     setConfig((c) => ({ ...c, ...patch }));
     setOffset(0);
   };
+  // The drawer remounts when it moves to another item, so what opened it is remembered here.
+  const opener = useRef<HTMLElement | null>(null);
   const open = useCallback(
     (id: string | null) => {
+      const active = document.activeElement as HTMLElement | null;
+      if (id && !active?.closest('dialog')) opener.current = active;
       setParams(
         (p) => {
           if (id) p.set('item', id);
@@ -167,7 +171,8 @@ function Items({ collection }: { collection: Collection }) {
     </>
   );
 
-  function render(items: Item[]) {
+  function render(items: Item[], grouped = false) {
+    const CardHeading = grouped ? 'h3' : 'h2';
     if (layout === 'table')
       return (
         <div className="scroll">
@@ -205,7 +210,7 @@ function Items({ collection }: { collection: Collection }) {
         <div className="cards">
           {items.map((item) => (
             <article className="card" key={item.id}>
-              <h3>{titleButton(item)}</h3>
+              <CardHeading>{titleButton(item)}</CardHeading>
               {badges(item)}
               <dl>
                 {columns
@@ -461,7 +466,7 @@ function Items({ collection }: { collection: Collection }) {
                       <h2>
                         {g.key === '' ? 'No value' : config.groupBy === 'status' ? statusLabel(g.key) : groupLabel(g.items[0]!, g.key)} ({g.items.length})
                       </h2>
-                      {render(g.items)}
+                      {render(g.items, true)}
                     </section>
                   ))
                 : render(data.items)}
@@ -479,7 +484,19 @@ function Items({ collection }: { collection: Collection }) {
           )
         }
       </Loadable>
-      {itemId && <ItemDrawer key={itemId} collection={collection} itemId={itemId} onClose={() => open(null)} onOpen={open} onChanged={result.reload} />}
+      {itemId && (
+        <ItemDrawer
+          key={itemId}
+          collection={collection}
+          itemId={itemId}
+          onClose={() => {
+            open(null);
+            opener.current?.focus();
+          }}
+          onOpen={open}
+          onChanged={result.reload}
+        />
+      )}
     </>
   );
 }

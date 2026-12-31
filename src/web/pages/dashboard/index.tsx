@@ -4,8 +4,9 @@ import { CSS } from '@dnd-kit/utilities';
 import { type CSSProperties, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../api';
+import { useKeepFocus } from '../../discard';
 import type { Page } from '../../pages';
-import { ConfirmButton } from '../collections/util';
+import { AddSelect, ConfirmButton } from '../collections/util';
 import { ErrorNotice, errorText, formatTime, Skeleton, useLoad } from '../sessions/shared';
 import './dashboard.css';
 
@@ -240,9 +241,7 @@ function Card({ widget, index, count, editing, collections, act, change, move, r
             <button type="button" disabled={widget.h >= 4} onClick={() => change({ h: widget.h + 1 })} aria-label={`Make ${name} taller`}>
               Taller
             </button>
-            <button type="button" onClick={remove} aria-label={`Remove ${name}`}>
-              Remove
-            </button>
+            <ConfirmButton label="Remove" name={`Remove ${name}`} confirmLabel={`Remove ${name}`} onConfirm={remove} />
           </div>
           <Settings widget={widget} collections={collections} onChange={(config) => change({ config })} />
         </div>
@@ -262,6 +261,7 @@ function Dashboard() {
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  useKeepFocus(busy);
   useEffect(() => {
     if (loaded.data) setView(loaded.data);
   }, [loaded.data]);
@@ -318,24 +318,19 @@ function Dashboard() {
       </div>
       {editing && view && (
         <div className="toolbar">
-          <label>
-            Add widget
-            <select
-              value=""
-              disabled={busy || widgets.length >= 40}
-              onChange={(e) => {
-                const kind = e.target.value as Kind;
-                if (kind) save([...widgets, { id: `new-${Date.now()}`, kind, config: {}, w: 6, h: 2 }]);
-              }}
-            >
-              <option value="">Choose…</option>
-              {(Object.keys(titles) as Kind[]).map((k) => (
-                <option key={k} value={k}>
-                  {titles[k]}
-                </option>
-              ))}
-            </select>
-          </label>
+          <AddSelect
+            label="Add widget"
+            visibleLabel
+            disabled={busy || widgets.length >= 40}
+            onAdd={(kind) => save([...widgets, { id: `new-${Date.now()}`, kind: kind as Kind, config: {}, w: 6, h: 2 }])}
+          >
+            <option value="">Choose…</option>
+            {(Object.keys(titles) as Kind[]).map((k) => (
+              <option key={k} value={k}>
+                {titles[k]}
+              </option>
+            ))}
+          </AddSelect>
           <ConfirmButton
             label="Reset to default"
             confirmLabel="Confirm reset layout"

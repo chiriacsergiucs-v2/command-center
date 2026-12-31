@@ -125,7 +125,7 @@ export function Library() {
           <input type="file" accept="application/json,.json" onChange={(e) => void importFile(e)} />
         </label>
       </div>
-      {imported && <p role="status">{imported}</p>}
+      <p role="status">{imported}</p>
       <ErrorNote error={action.error} />
       <ErrorNote error={list.error} retry={reload} />
       {!list.data && !list.error && <p className="loading">Loading…</p>}

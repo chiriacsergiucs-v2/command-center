@@ -208,7 +208,7 @@ function TypeOptions({
             </label>
             <label>
               Key
-              <input value={sub.key} onChange={(e) => set(i, { key: e.target.value })} />
+              <input spellCheck={false} value={sub.key} onChange={(e) => set(i, { key: e.target.value })} />
             </label>
             <label>
               Type
@@ -290,7 +290,7 @@ function Fields({ collection, reload }: { collection: Detail; reload: () => void
           </label>
           <label>
             Key
-            <input required disabled={f.saved} value={f.key} onChange={(e) => set(i, { key: e.target.value })} />
+            <input required disabled={f.saved} spellCheck={false} value={f.key} onChange={(e) => set(i, { key: e.target.value })} />
           </label>
           <label>
             Type
@@ -364,7 +364,15 @@ function Statuses({ collection, reload }: { collection: Detail; reload: () => vo
           </label>
           <label>
             Key
-            <input required disabled={s.saved} pattern="[a-z][a-z0-9_]{0,59}" value={s.key} onChange={(e) => set(i, { key: e.target.value })} />
+            <input
+              required
+              disabled={s.saved}
+              pattern="[a-z][a-z0-9_]{0,59}"
+              title="Lowercase letters, digits and _, starting with a letter"
+              spellCheck={false}
+              value={s.key}
+              onChange={(e) => set(i, { key: e.target.value })}
+            />
           </label>
           <label className="check">
             <input type="checkbox" checked={s.isTerminal} onChange={(e) => set(i, { isTerminal: e.target.checked })} />
