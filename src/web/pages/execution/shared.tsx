@@ -96,11 +96,11 @@ export function LiveOutput({ live, onStop }: { live: Live; onStop: () => void })
           <pre className="ps-text card">{live.thinking}</pre>
         </details>
       )}
-      {(live.text || live.running) && (
-        <pre className="ps-text card" aria-live="polite">
-          {live.text || 'Waiting for the model…'}
-        </pre>
-      )}
+      {(live.text || live.running) && <pre className="ps-text card">{live.text || 'Waiting for the model…'}</pre>}
+      {/* Announces the start and the end; a live answer would be read out again with every token. */}
+      <p className="visually-hidden" role="status">
+        {live.running ? 'Running…' : live.result ? 'Run finished' : ''}
+      </p>
       <ErrorNote error={live.error} />
     </section>
   );

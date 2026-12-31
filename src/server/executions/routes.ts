@@ -6,7 +6,7 @@ import { purgeAiCache } from '../anthropic/cache.js';
 import type { Module } from '../app.js';
 import { audit } from '../audit.js';
 import type { AuthEnv } from '../auth.js';
-import type { Db } from '../db.js';
+import { type Db, truncateWal } from '../db.js';
 import { AppError } from '../errors.js';
 import { deleteSession } from '../ingestion/store.js';
 import * as s from '../prompts/schemas.js';
@@ -119,6 +119,7 @@ export function executionModules(db: Db, ai: AiProvider): Module[] {
       db.prepare('DELETE FROM executions WHERE id = ?').run(row.id);
       audit(db, c.get('userId'), 'execution.delete', 'execution', row.id);
     })();
+    truncateWal(db);
     return c.json({ ok: true });
   });
 

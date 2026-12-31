@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { evaluateCondition, VARIABLE_NAME, withDefaults } from '../../../shared/compose.js';
 import type { Component, ComponentKind, Variable } from '../../../shared/prompts.js';
 import { api } from '../../api';
-import { Confirm, ErrorNote, newId, SortableList, useAction } from './common';
+import { Confirm, ErrorNote, isStale, newId, SortableList, StaleNote, useAction } from './common';
 import { Preview, useLibrary } from './preview';
 import type { Version } from './types';
 
@@ -221,6 +221,11 @@ export function VariableList({ variables, onChange }: { variables: Variable[]; o
   const [name, setName] = useState('');
   const set = (i: number, patch: Partial<Variable>) => onChange(variables.map((v, j) => (i === j ? { ...v, ...patch } : v)));
   const valid = VARIABLE_NAME.test(name) && !variables.some((v) => v.name === name);
+  const add = () => {
+    if (!valid) return;
+    onChange([...variables, { name }]);
+    setName('');
+  };
   return (
     <>
       {variables.map((v, i) => (
@@ -245,17 +250,23 @@ export function VariableList({ variables, onChange }: { variables: Variable[]; o
         </div>
       ))}
       <div className="toolbar">
-        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="New name" aria-label="New name" />
-        <button
-          type="button"
-          disabled={!valid}
-          onClick={() => {
-            onChange([...variables, { name }]);
-            setName('');
+        <input
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key !== 'Enter') return;
+            // Inside the snippet form, Enter would save the snippet without this parameter.
+            e.preventDefault();
+            add();
           }}
-        >
+          placeholder="New name"
+          aria-label="New name"
+          aria-invalid={name !== '' && !valid}
+        />
+        <button type="button" disabled={!valid} onClick={add}>
           Add
         </button>
+        {name !== '' && !valid && <span className="ps-muted">Use a new name of letters, digits and _, not starting with a digit.</span>}
       </div>
     </>
   );
@@ -279,12 +290,13 @@ export function Composer({
   const lib = useLibrary(components);
   const action = useAction();
   const dirty = JSON.stringify([components, variables]) !== JSON.stringify([version.components, version.variables]);
-  useEffect(() => onDirty(dirty), [dirty, onDirty]);
+  // A pending save creates a version, which remounts both tabs: it counts as unsaved work.
+  useEffect(() => onDirty(dirty || action.busy), [dirty, action.busy, onDirty]);
   const shared: Shared = { lib, all: flatten(components), promptId, scope: withDefaults({}, variables) };
-  const save = () =>
+  const save = (baseVersion = version.version) =>
     void action.run(async () => {
       const result = await api<{ version: Version }>(`/prompts/${promptId}/versions`, 'POST', {
-        baseVersion: version.version,
+        baseVersion,
         components,
         variables,
         changeSummary: summary || 'Changed composition',
@@ -293,7 +305,7 @@ export function Composer({
     });
 
   return (
-    <div>
+    <div inert={action.busy}>
       <div className="toolbar ps-narrow">
         <button type="button" aria-pressed={pane === 'edit'} onClick={() => setPane('edit')}>
           Components
@@ -326,7 +338,7 @@ export function Composer({
                 placeholder="Change summary (optional)"
                 aria-label="Change summary"
               />
-              <button type="button" className="primary" disabled={action.busy} onClick={save}>
+              <button type="button" className="primary" disabled={action.busy} onClick={() => save()}>
                 Save new version
               </button>
               <Confirm
@@ -342,7 +354,7 @@ export function Composer({
               </Confirm>
             </div>
           )}
-          <ErrorNote error={action.error} />
+          {isStale(action.error) ? <StaleNote promptId={promptId} busy={action.busy} onSave={save} /> : <ErrorNote error={action.error} />}
         </div>
         <div className={pane === 'preview' ? '' : 'ps-off'}>
           <Preview

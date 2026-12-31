@@ -11,6 +11,7 @@ function Sessions() {
       <Route index element={<SessionList />} />
       <Route path="import" element={<SessionImport />} />
       <Route path=":id" element={<SessionDetail />} />
+      <Route path="*" element={<p>Page not found.</p>} />
     </Routes>
   );
 }

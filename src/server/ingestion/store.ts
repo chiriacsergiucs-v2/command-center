@@ -1,7 +1,7 @@
 import type { Published, PublishedValue } from '../../shared/publish.js';
 import { purgeAiCache } from '../anthropic/cache.js';
 import { type Db, now } from '../db.js';
-import { indexDoc } from '../search.js';
+import { indexDoc, insertDoc, removeDoc, removeDocs } from '../search.js';
 
 export function sessionTags(db: Db, sessionId: string): string[] {
   return (db.prepare('SELECT tag FROM session_tags WHERE session_id = ? ORDER BY tag').all(sessionId) as { tag: string }[]).map((r) => r.tag);
@@ -48,12 +48,6 @@ export function indexSession(db: Db, sessionId: string): void {
   indexDoc(db, 'session', sessionId, row.title ?? '', body);
 }
 
-/** One scan for many messages: ref_id is unindexed in search_fts. */
-export function removeMessageDocs(db: Db, messageIds: string[]): void {
-  if (messageIds.length === 0) return;
-  db.prepare("DELETE FROM search_fts WHERE kind = 'message' AND ref_id IN (SELECT value FROM json_each(?))").run(JSON.stringify(messageIds));
-}
-
 /** E26: rows citing removed messages (or a removed session) stay, but lose the excerpt. */
 export function detachSources(db: Db, messageIds: string[], sessionId: string | null): void {
   const match = '(message_id IN (SELECT value FROM json_each(?)) OR session_id = ?)';
@@ -69,6 +63,10 @@ export function detachSources(db: Db, messageIds: string[], sessionId: string | 
 
 const REMOVED = '- [removed: the source session was deleted]';
 
+/** Executions built from a copy session: run on it, or retrieving it as context. */
+const BUILT_FROM = `SELECT id, session_id AS copy FROM executions
+  WHERE source_session_id = ? OR id IN (SELECT execution_id FROM execution_retrievals WHERE session_id = ?)`;
+
 /** Executions that only quoted the session as retrieved context stay, without the quoted text. */
 function redactRetrieved(db: Db, sessionId: string): void {
   const rows = db
@@ -76,29 +74,38 @@ function redactRetrieved(db: Db, sessionId: string): void {
       'SELECT r.execution_id AS id, r.entry, e.session_id AS copy FROM execution_retrievals r JOIN executions e ON e.id = r.execution_id WHERE r.session_id = ?',
     )
     .all(sessionId) as { id: string; entry: string; copy: string | null }[];
-  // The quoting sessions hold this text too.
-  purgeAiCache(
-    db,
-    rows.flatMap((r) => (r.copy ? [r.copy] : [])),
-  );
-  for (const { id, entry, copy } of rows) {
+  const seen = new Set<string>();
+  // A run built from a quoting session can carry the same quote on, so the chain is followed.
+  for (let next = rows.shift(); next; next = rows.shift()) {
+    const { id, entry, copy } = next;
+    const key = JSON.stringify([id, entry]);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    // The quoting session holds this text too.
+    if (copy) purgeAiCache(db, [copy]);
     // The step log holds before and after texts and diffs of them, so it goes as a whole.
-    db.prepare("UPDATE executions SET processed_input = replace(processed_input, ?, ?), transform_log_json = '[]' WHERE id = ?").run(entry, REMOVED, id);
+    // A run on a quoting session got the quote as its input, so both input columns are cleaned.
+    db.prepare(
+      "UPDATE executions SET original_input = replace(original_input, @entry, @removed), processed_input = replace(processed_input, @entry, @removed), transform_log_json = '[]' WHERE id = @id",
+    ).run({ entry, removed: REMOVED, id });
     db.prepare('UPDATE execution_messages SET content = replace(content, ?, ?) WHERE execution_id = ?').run(entry, REMOVED, id);
+    if (!copy) continue;
     const messages = db.prepare('SELECT id, content FROM messages WHERE session_id = ? AND instr(content, ?) > 0').all(copy, entry) as {
       id: string;
       content: string;
     }[];
-    removeMessageDocs(
-      db,
-      messages.map((m) => m.id),
-    );
+    const ids = messages.map((m) => m.id);
+    removeDocs(db, 'message', ids);
+    // Excerpts copied out of the quote go as well.
+    detachSources(db, ids, null);
     for (const message of messages) {
       const content = message.content.replaceAll(entry, () => REMOVED);
       db.prepare('UPDATE messages SET content = ? WHERE id = ?').run(content, message.id);
       db.prepare('DELETE FROM message_versions WHERE message_id = ?').run(message.id);
-      db.prepare("INSERT INTO search_fts (kind, ref_id, title, body) VALUES ('message', ?, '', ?)").run(message.id, content);
+      insertDoc(db, 'message', message.id, '', content);
     }
+    const children = db.prepare(BUILT_FROM).all(copy, copy) as { id: string; copy: string | null }[];
+    rows.push(...children.map((child) => ({ ...child, entry })));
   }
   db.prepare('DELETE FROM execution_retrievals WHERE session_id = ?').run(sessionId);
 }
@@ -123,8 +130,8 @@ export function deleteSession(db: Db, sessionId: string): void {
   deleteExecutionsOf(db, sessionId);
   const messageIds = (db.prepare('SELECT id FROM messages WHERE session_id = ?').all(sessionId) as { id: string }[]).map((r) => r.id);
   detachSources(db, messageIds, sessionId);
-  removeMessageDocs(db, messageIds);
-  db.prepare("DELETE FROM search_fts WHERE kind = 'session' AND ref_id = ?").run(sessionId);
+  removeDocs(db, 'message', messageIds);
+  removeDoc(db, 'session', sessionId);
   db.prepare("UPDATE jobs SET status = 'cancelled', updated_at = ? WHERE status = 'queued' AND json_extract(payload_json, '$.sessionId') = ?").run(
     now(),
     sessionId,

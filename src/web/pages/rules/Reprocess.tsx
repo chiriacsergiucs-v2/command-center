@@ -53,7 +53,7 @@ export function ReprocessPanel({ url, disabled }: { url: string; disabled?: bool
 
   return (
     <div className="stack">
-      <div className="toolbar">
+      <div className="toolbar" inert={busy}>
         {select('source', 'Source', options.data?.sources)}
         {select('project', 'Project', options.data?.projects)}
         {select('repo', 'Repository', options.data?.repos)}

@@ -110,6 +110,7 @@ function Loaded({ initial }: { initial: Detail }) {
   // A new version remounts both panes, so unsaved changes in one block the other.
   const [textDirty, setTextDirty] = useState(false);
   const [composerDirty, setComposerDirty] = useState(false);
+  const [rollingBack, setRollingBack] = useState(false);
   const saved = (v: Version) => setDetail((d) => ({ prompt: { ...d.prompt, currentVersion: v.version }, version: v }));
   const id = prompt.id;
   return (
@@ -132,17 +133,19 @@ function Loaded({ initial }: { initial: Detail }) {
       {/* Text and Composer stay mounted so unsaved changes survive switching tabs. */}
       <div hidden={tab !== 'Text'}>
         {composerDirty && <p className="ps-notice">Save or discard your changes on the Composer tab first.</p>}
-        <div inert={composerDirty}>
+        <div inert={composerDirty || rollingBack}>
           <TextPane key={version.version} promptId={id} version={version} onSaved={saved} onDirty={setTextDirty} />
         </div>
       </div>
       <div hidden={tab !== 'Composer'}>
         {textDirty && <p className="ps-notice">Save or discard your changes on the Text tab first.</p>}
-        <div inert={textDirty}>
+        <div inert={textDirty || rollingBack}>
           <Composer key={version.version} promptId={id} version={version} onSaved={saved} onDirty={setComposerDirty} />
         </div>
       </div>
-      {tab === 'Versions' && <Versions key={version.version} promptId={id} current={version.version} unsaved={textDirty || composerDirty} onSaved={saved} />}
+      {tab === 'Versions' && (
+        <Versions key={version.version} promptId={id} current={version.version} unsaved={textDirty || composerDirty} onSaved={saved} onBusy={setRollingBack} />
+      )}
       {tab === 'Runs' && <Runs promptId={id} />}
     </div>
   );

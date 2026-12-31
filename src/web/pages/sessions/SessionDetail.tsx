@@ -2,6 +2,7 @@ import { type FormEvent, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import type { Published } from '../../../shared/publish';
 import { api } from '../../api';
+import { useReturnFocus } from '../../discard';
 import type { SessionSummary } from './SessionList';
 import { ErrorNotice, errorText, formatTime, Skeleton, useLoad } from './shared';
 
@@ -104,11 +105,13 @@ function Tags({ id, initial }: { id: string; initial: string[] }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
-  async function save(next: string[]): Promise<boolean> {
+  // The request replaces the whole set, so the change is applied to the current one, not to what this page loaded.
+  async function save(change: (current: string[]) => string[]): Promise<boolean> {
     setBusy(true);
     setError('');
     try {
-      const result = await api<{ tags: string[] }>(`/sessions/${encodeURIComponent(id)}/tags`, 'PUT', { tags: next });
+      const { session } = await api<{ session: { tags: string[] } }>(`/sessions/${encodeURIComponent(id)}`);
+      const result = await api<{ tags: string[] }>(`/sessions/${encodeURIComponent(id)}/tags`, 'PUT', { tags: change(session.tags) });
       setTags(result.tags);
       return true;
     } catch (e) {
@@ -123,7 +126,7 @@ function Tags({ id, initial }: { id: string; initial: string[] }) {
     event.preventDefault();
     const tag = draft.trim();
     if (!tag) return;
-    if (tags.includes(tag) || (await save([...tags, tag]))) setDraft('');
+    if (tags.includes(tag) || (await save((current) => [...new Set([...current, tag])]))) setDraft('');
   }
 
   return (
@@ -135,7 +138,7 @@ function Tags({ id, initial }: { id: string; initial: string[] }) {
           {tags.map((t) => (
             <li key={t} className="chip">
               {t}
-              <button type="button" disabled={busy} aria-label={`Remove tag ${t}`} onClick={() => void save(tags.filter((x) => x !== t))}>
+              <button type="button" disabled={busy} aria-label={`Remove tag ${t}`} onClick={() => void save((current) => current.filter((x) => x !== t))}>
                 ×
               </button>
             </li>
@@ -230,6 +233,11 @@ function RerunRules({ id, onQueued }: { id: string; onQueued: () => void }) {
 function DeleteSession({ id }: { id: string }) {
   const navigate = useNavigate();
   const [confirming, setConfirming] = useState(false);
+  const trigger = useReturnFocus();
+  const cancel = () => {
+    setConfirming(false);
+    trigger.returnFocus();
+  };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -248,7 +256,7 @@ function DeleteSession({ id }: { id: string }) {
   if (!confirming)
     return (
       <div>
-        <button type="button" onClick={() => setConfirming(true)}>
+        <button type="button" ref={trigger.ref} onClick={() => setConfirming(true)}>
           Delete session…
         </button>
       </div>
@@ -260,7 +268,7 @@ function DeleteSession({ id }: { id: string }) {
       {error && <ErrorNotice message={error} />}
       <div className="notice">
         {/* biome-ignore lint/a11y/noAutofocus: focus moves to the confirmation the user just asked for */}
-        <button type="button" autoFocus disabled={busy} onClick={() => setConfirming(false)}>
+        <button type="button" autoFocus disabled={busy} onClick={cancel}>
           Cancel
         </button>
         <button type="button" className="danger" disabled={busy} onClick={() => void remove()}>

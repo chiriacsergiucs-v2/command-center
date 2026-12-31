@@ -37,7 +37,9 @@ export function Versions({
   current,
   unsaved,
   onSaved,
+  onBusy,
 }: {
+  onBusy: (busy: boolean) => void;
   promptId: string;
   current: number;
   /** A rollback would drop unsaved changes of the Text or Composer tab. */
@@ -52,12 +54,15 @@ export function Versions({
   const rollback = (version: number, unlock: boolean) =>
     void action.run(async () => {
       setBlocked(null);
+      onBusy(true);
       try {
         const result = await api<{ version: Version }>(`/prompts/${promptId}/rollback`, 'POST', { version, unlock });
         onSaved(result.version);
       } catch (e) {
         if (!unlock && e instanceof ApiError && e.message.startsWith('Protected text')) setBlocked(version);
         throw e;
+      } finally {
+        onBusy(false);
       }
     });
   const options = list.data?.versions.map((v) => (

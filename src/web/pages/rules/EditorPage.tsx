@@ -148,7 +148,7 @@ function Editor({ rule, choices, aiAvailable }: { rule: Rule | null; choices: Ch
         {version !== undefined && <span className="badge">v{version}</span>}
       </h1>
       {needsAi(definition) && <AiNotice available={aiAvailable} />}
-      <div className="toolbar">
+      <div className="toolbar" inert={busy}>
         <label className="grow">
           Name
           <input maxLength={200} value={draft.name} onChange={(e) => change({ name: e.target.value })} />
@@ -166,7 +166,7 @@ function Editor({ rule, choices, aiAvailable }: { rule: Rule | null; choices: Ch
           Enabled
         </label>
       </div>
-      <div className="editor">
+      <div className="editor" inert={busy}>
         <section>
           <h2>When</h2>
           <ConditionNode node={draft.condition} level={1} collections={choices.collections} onChange={(condition) => change({ condition })} />

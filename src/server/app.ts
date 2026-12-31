@@ -3,6 +3,7 @@ import path from 'node:path';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
+import { compress } from 'hono/compress';
 import { secureHeaders } from 'hono/secure-headers';
 import { ZodError } from 'zod';
 import { type AuthEnv, authRoutes, requireAuth } from './auth.js';
@@ -62,7 +63,15 @@ export function createApp(db: Db, modules: Module[] = [], onFirstUser: (userId: 
   app.all('/api/*', (c) => c.json({ error: 'Not found' }, 404));
 
   const root = path.relative(process.cwd(), config.webDir);
+  // Built files only: API answers stay uncompressed, and the hashed asset names make them safe to keep.
+  app.use('*', compress());
+  app.use('/assets/*', async (c, next) => {
+    await next();
+    if (c.res.ok && !c.res.headers.get('content-type')?.startsWith('text/html')) c.header('cache-control', 'public, max-age=31536000, immutable');
+  });
   app.use('*', serveStatic({ root }));
+  // A chunk from an older build is gone: the page below would be kept under its name.
+  app.all('/assets/*', (c) => c.text('Not found', 404));
   app.get('*', (c) => {
     const index = path.join(config.webDir, 'index.html');
     return fs.existsSync(index) ? c.html(fs.readFileSync(index, 'utf8')) : c.text('Web app not built. Run: pnpm build', 503);

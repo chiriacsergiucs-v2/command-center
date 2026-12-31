@@ -277,6 +277,7 @@ function PipelineEditor({
             onConfirm={() =>
               void action.run(async () => {
                 await api(`/preprocessing/pipelines/${initial.id}`, 'DELETE');
+                onDirty(false);
                 onSaved(null);
               })
             }
@@ -284,7 +285,7 @@ function PipelineEditor({
             Delete
           </Confirm>
         )}
-        {saved && <span role="status">Saved</span>}
+        <span role="status">{saved ? 'Saved' : ''}</span>
       </div>
       <ErrorNote error={action.error} />
     </form>

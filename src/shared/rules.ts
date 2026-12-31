@@ -46,7 +46,8 @@ export type SemanticCondition = Extract<Condition, { type: 'semantic' }>;
 
 const validRegex = (source: string): boolean => {
   try {
-    new RegExp(source);
+    // The flag every run uses: without it `\-` and `[\w-.]` pass here and fail at run time.
+    new RegExp(source, 'u');
     return true;
   } catch {
     return false;

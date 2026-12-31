@@ -62,6 +62,11 @@ function copyBeforeMigrate(db: Db): void {
   }
 }
 
+/** After a deletion: the write-ahead log still holds the removed text until it is truncated. */
+export function truncateWal(db: Db): void {
+  db.pragma('wal_checkpoint(TRUNCATE)');
+}
+
 export function openDb(file = path.join(config.dataDir, 'app.db')): Db {
   if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
   const db = new Database(file);

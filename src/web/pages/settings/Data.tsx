@@ -1,5 +1,6 @@
 import { type FormEvent, useState } from 'react';
 import { api, apiBlob } from '../../api';
+import { useReturnFocus } from '../../discard';
 import { ErrorNotice, errorText, formatTime, Skeleton, useLoad } from '../sessions/shared';
 
 interface Backup {
@@ -12,6 +13,7 @@ const size = (bytes: number) => (bytes < 1024 * 1024 ? `${Math.ceil(bytes / 1024
 
 function Download({ name }: { name: string }) {
   const [open, setOpen] = useState(false);
+  const trigger = useReturnFocus();
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -40,7 +42,7 @@ function Download({ name }: { name: string }) {
   if (!open)
     return (
       <div>
-        <button type="button" aria-label={`Download ${name}`} onClick={() => setOpen(true)}>
+        <button type="button" aria-label={`Download ${name}`} ref={trigger.ref} onClick={() => setOpen(true)}>
           Download…
         </button>
       </div>
@@ -61,6 +63,7 @@ function Download({ name }: { name: string }) {
             setOpen(false);
             setPassword('');
             setError('');
+            trigger.returnFocus();
           }}
         >
           Cancel
@@ -128,6 +131,7 @@ function Backups() {
 
 function DeleteAll() {
   const [open, setOpen] = useState(false);
+  const trigger = useReturnFocus();
   const [confirm, setConfirm] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -152,12 +156,13 @@ function DeleteAll() {
     setConfirm('');
     setPassword('');
     setError('');
+    trigger.returnFocus();
   }
 
   if (!open)
     return (
       <div>
-        <button type="button" onClick={() => setOpen(true)}>
+        <button type="button" ref={trigger.ref} onClick={() => setOpen(true)}>
           Delete all data…
         </button>
       </div>

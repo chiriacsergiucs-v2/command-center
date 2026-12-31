@@ -99,6 +99,13 @@ function failRuns(db: Db, jobId: string): void {
        WHERE status IN ('queued','running') AND id = (SELECT json_extract(payload_json, '$.runId') FROM jobs WHERE id = ?)`,
     ).run(now(), jobId);
   }
+  // A rule job names its run by rule, session revision and run number instead of an id.
+  const field = (name: string) => `json_extract(payload_json, '$.${name}')`;
+  db.prepare(
+    `UPDATE rule_runs SET status = 'failed', error = 'Interrupted with no attempts left', finished_at = ?
+     WHERE status IN ('queued','running') AND (rule_id, rule_version, session_id, session_revision, run_no) =
+       (SELECT ${['ruleId', 'version', 'sessionId', 'revision', 'runNo'].map(field).join(', ')} FROM jobs WHERE id = ? AND type = 'run_rule')`,
+  ).run(now(), jobId);
 }
 
 export function retryJob(db: Db, id: string): boolean {

@@ -56,6 +56,33 @@ test('deleting a session removes the executions run on it, their sessions, and q
   expect(t.rows('SELECT id FROM executions')).toEqual([{ id: other.execution.id }]);
 });
 
+test('a quote carried on by a run built from the quoting session is redacted too', async () => {
+  const t = await app();
+  await disableSeededRules(t.call);
+  const promptId = await newPrompt(t);
+  const id = await t.ingest('s1', [{ role: 'user', content: 'zebrafish TOPSECRET-PHRASE' }]);
+  fake.state.responder = () => ({ text: 'fine' });
+  const pipeline = (await t.call('/api/preprocessing/pipelines', 'POST', { name: 'r', steps: [{ kind: 'retrieve_sessions', config: { limit: 20 } }] })).body
+    .pipeline.id;
+  const first = await t.stream('/api/executions', { text: 'zebrafish question', pipelineId: pipeline });
+  const copy = first.execution.sessionId as string;
+  enqueue(t.db, 'execute_prompt', { promptId, sessionId: copy }, { maxAttempts: 1 });
+  await t.drain();
+  expect(JSON.stringify(t.rows('SELECT processed_input FROM executions WHERE source_session_id = ?', copy))).toContain('TOPSECRET');
+  // An excerpt copied out of the quote must not outlive it.
+  const message = t.rows<{ id: string }>("SELECT id FROM messages WHERE session_id = ? AND instr(content, 'TOPSECRET') > 0", copy)[0]!.id;
+  t.db
+    .prepare(
+      "INSERT INTO knowledge_records (id, kind, body, session_id, message_id, excerpt, created_at, updated_at) VALUES ('k', 'requirement', 'b', ?, ?, 'TOPSECRET', '', '')",
+    )
+    .run(copy, message);
+
+  expect((await t.call(`/api/sessions/${id}`, 'DELETE')).status).toBe(200);
+  for (const table of ['executions', 'execution_messages', 'messages', 'message_versions', 'search_fts', 'knowledge_records']) {
+    expect(JSON.stringify(t.rows(`SELECT * FROM ${table}`)), table).not.toContain('TOPSECRET');
+  }
+});
+
 test('tags added in the app survive a new revision; tags of the source are replaced', async () => {
   const t = await app();
   const push = async (revision: number, tags: string[]) => {

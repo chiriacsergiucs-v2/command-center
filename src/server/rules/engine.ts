@@ -130,6 +130,8 @@ function finish(db: Db, runId: string, status: 'succeeded' | 'failed' | 'skipped
 /** trigger_rule with the recursion guard of R-10.2: depth 3, no repeated (rule, session revision). */
 function triggerRule(env: ApplyEnv, targetId: string): string {
   const { db, session, job } = env;
+  // Deleting a rule does not rewrite the rules that trigger it: a gone target is skipped, like a disabled one.
+  if (!db.prepare('SELECT 1 FROM rules WHERE id = ?').get(targetId)) return 'target rule no longer exists';
   const target = getRule(db, targetId);
   if (!target.enabled) return 'target rule is disabled';
   if (!inScope(target, session)) return 'target rule is out of scope';

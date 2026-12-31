@@ -1,4 +1,4 @@
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ErrorNote, KeyRequired, useLoad, when } from '../prompts/common';
 import type { Detail, Prompt } from '../prompts/types';
@@ -33,9 +33,17 @@ function RunForm({ parent, state, onDone }: { parent: Execution | null; state: A
   const detail = useLoad<Detail>(promptId ? `/prompts/${promptId}` : '/anthropic');
   const variables = promptId && detail.data?.prompt?.id === promptId ? detail.data.version.variables : [];
   const info = models.data?.models.find((m) => m.id === model);
+  // The stream outlives the form (leaving must not cancel the run): only a mounted form may move the user.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const turn = useTurn((execution) => {
     onDone();
-    if (execution.status === 'succeeded') void navigate(`/execution/${execution.id}`);
+    if (mounted.current && execution.status === 'succeeded') void navigate(`/execution/${execution.id}`);
   });
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
@@ -182,7 +190,7 @@ function RunForm({ parent, state, onDone }: { parent: Execution | null; state: A
             {turn.live.running ? 'Running…' : 'Run'}
           </button>
         </div>
-        <ErrorNote error={models.data?.error ?? prompts.error ?? models.error ?? pipelines.error} />
+        <ErrorNote error={models.data?.error ?? detail.error ?? prompts.error ?? models.error ?? pipelines.error} />
       </form>
       <LiveOutput live={turn.live} onStop={turn.stop} />
       {turn.live.result && (
@@ -255,7 +263,13 @@ export function RunPage() {
   return (
     <div className="ps">
       <h1>Execution</h1>
-      <ErrorNote error={state.error ?? parent.error} retry={state.reload} />
+      <ErrorNote
+        error={state.error ?? parent.error}
+        retry={() => {
+          state.reload();
+          parent.reload();
+        }}
+      />
       {!ready && !state.error && !parent.error && <p className="loading">Loading…</p>}
       {state.data && !state.data.configured && (
         <>

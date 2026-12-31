@@ -113,7 +113,7 @@ function StepFields({ step, set, lists }: { step: Step; set: (config: Config) =>
   const mode =
     OPTIONAL_AI.includes(step.kind) &&
     select('mode', 'Mode', [
-      ['deterministic', 'Rules only'],
+      ['deterministic', 'Deterministic (no model)'],
       ['ai', 'Use AI (needs an API key)'],
     ]);
   switch (step.kind) {
@@ -311,7 +311,7 @@ function Editor({
             Delete
           </Confirm>
         )}
-        {saved && <span role="status">Saved</span>}
+        <span role="status">{saved ? 'Saved' : ''}</span>
       </div>
       <ErrorNote error={action.error} />
     </form>

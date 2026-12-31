@@ -1,9 +1,14 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 /** Asks before an action that would drop unsaved edits. Render `prompt` near the control that triggers it. */
 export function useDiscardGuard(dirty: boolean) {
   const [pending, setPending] = useState<{ run: () => void } | null>(null);
-  const guard = (run: () => void) => (dirty ? setPending({ run }) : run());
+  const opener = useRef<HTMLElement | null>(null);
+  const guard = (run: () => void) => {
+    if (!dirty) return run();
+    opener.current = document.activeElement as HTMLElement | null;
+    setPending({ run });
+  };
   const prompt = pending && (
     // biome-ignore lint/a11y/useSemanticElements: an inline confirmation group, not a set of form fields, so <fieldset> does not fit
     <div className="toolbar" role="group" aria-label="Discard unsaved changes">
@@ -18,8 +23,15 @@ export function useDiscardGuard(dirty: boolean) {
       >
         Discard changes
       </button>
-      {/* biome-ignore lint/a11y/noAutofocus: focus moves to the confirmation the user just asked for */}
-      <button type="button" autoFocus onClick={() => setPending(null)}>
+      <button
+        type="button"
+        // biome-ignore lint/a11y/noAutofocus: focus moves to the confirmation the user just asked for
+        autoFocus
+        onClick={() => {
+          setPending(null);
+          opener.current?.focus();
+        }}
+      >
         Keep editing
       </button>
     </div>

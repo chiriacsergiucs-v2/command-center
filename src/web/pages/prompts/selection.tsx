@@ -1,7 +1,7 @@
 import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { type DiffPart, type ProtectedSpan, SNIPPET_KINDS } from '../../../shared/prompts.js';
 import { api } from '../../api';
-import { Confirm, ErrorNote, label, useAction, useLoad } from './common';
+import { Confirm, ErrorNote, isStale, label, StaleNote, useAction, useLoad } from './common';
 import type { Snippet, Version } from './types';
 
 interface Proposal {
@@ -44,17 +44,25 @@ function ProposalReview({
   proposal,
   onSaved,
   onReject,
+  dirty,
+  onBusy,
 }: {
   promptId: string;
   version: Version;
   proposal: Proposal;
   onSaved: (v: Version) => void;
   onReject: () => void;
+  dirty: boolean;
+  onBusy: (busy: boolean) => void;
 }) {
   const pieces = useMemo(() => hunks(proposal.diff), [proposal]);
   const [accepted, setAccepted] = useState<boolean[]>(() => pieces.map(() => true));
   const action = useAction();
   const changes = pieces.filter((p) => typeof p !== 'string').length;
+  useEffect(() => {
+    onBusy(action.busy);
+    return () => onBusy(false);
+  }, [action.busy, onBusy]);
   const apply = () =>
     void action.run(async () => {
       const text = pieces.map((p, i) => (typeof p === 'string' ? p : accepted[i] ? p.added : p.removed)).join('');
@@ -82,7 +90,7 @@ function ProposalReview({
               key={i}
               className={`ps-hunk${accepted[i] ? '' : ' off'}`}
               aria-pressed={accepted[i]}
-              aria-label={`Replace "${p.removed}" with "${p.added}": ${accepted[i] ? 'accepted' : 'rejected'}`}
+              aria-label={`Replace "${p.removed}" with "${p.added}"`}
               onClick={() => setAccepted(accepted.map((a, j) => (j === i ? !a : a)))}
             >
               <del>{p.removed}</del>
@@ -92,13 +100,19 @@ function ProposalReview({
         )}
       </div>
       <div className="toolbar">
-        <button type="button" className="primary" disabled={action.busy || !accepted.some((a, i) => a && typeof pieces[i] !== 'string')} onClick={apply}>
+        <button
+          type="button"
+          className="primary"
+          disabled={dirty || action.busy || !accepted.some((a, i) => a && typeof pieces[i] !== 'string')}
+          onClick={apply}
+        >
           Apply accepted
         </button>
         <button type="button" onClick={onReject}>
           Reject all
         </button>
       </div>
+      {dirty && <p className="ps-muted">Save or discard your typed changes first: applying would drop them.</p>}
       <ErrorNote error={action.error} />
     </section>
   );
@@ -173,7 +187,10 @@ export function TextEditor({
 
   const composed = version.components.length > 0;
   const dirty = draft !== shownBody;
-  useEffect(() => onDirty(dirty), [dirty, onDirty]);
+  const [reviewBusy, setReviewBusy] = useState(false);
+  const busy = action.busy || reviewBusy;
+  // A pending request creates a version too, which remounts both tabs: it counts as unsaved work.
+  useEffect(() => onDirty(dirty || busy), [dirty, busy, onDirty]);
   const start = storedOffset(version.body, selection.start);
   const end = storedOffset(version.body, selection.end);
   const selected = !dirty && end > start;
@@ -208,10 +225,10 @@ export function TextEditor({
         setMode(null);
       } else if (result.version) done(result.version);
     });
-  const save = () =>
+  const save = (baseVersion = version.version) =>
     void action.run(async () => {
       const result = await api<{ version: Version }>(`/prompts/${promptId}/versions`, 'POST', {
-        baseVersion: version.version,
+        baseVersion,
         body: draft,
         changeSummary: summary || null,
       });
@@ -235,7 +252,7 @@ export function TextEditor({
   };
 
   return (
-    <div>
+    <div inert={busy}>
       {composed && <p className="ps-notice">This prompt is composed: change its text in the Composer tab. You can still lock and unlock text here.</p>}
       {!composed && (snippets.data?.snippets.length ?? 0) > 0 && (
         <div className="toolbar">
@@ -291,7 +308,7 @@ export function TextEditor({
             placeholder="Change summary (optional)"
             aria-label="Change summary"
           />
-          <button type="button" className="primary" disabled={action.busy} onClick={save}>
+          <button type="button" className="primary" disabled={action.busy} onClick={() => save()}>
             Save new version
           </button>
           <button
@@ -442,9 +459,18 @@ export function TextEditor({
         </div>
       )}
 
-      <ErrorNote error={action.error} />
+      {isStale(action.error) ? <StaleNote promptId={promptId} busy={action.busy} onSave={save} /> : <ErrorNote error={action.error} />}
       {proposal && (
-        <ProposalReview key={proposal.body} promptId={promptId} version={version} proposal={proposal} onSaved={done} onReject={() => setProposal(null)} />
+        <ProposalReview
+          key={proposal.body}
+          promptId={promptId}
+          version={version}
+          proposal={proposal}
+          onSaved={done}
+          onReject={() => setProposal(null)}
+          dirty={dirty}
+          onBusy={setReviewBusy}
+        />
       )}
 
       {version.protectedSpans.length > 0 && (

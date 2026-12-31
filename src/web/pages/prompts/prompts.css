@@ -235,3 +235,11 @@ ol.ps-list {
     bottom: 68px;
   }
 }
+
+/* A field border needs 3:1 against the page; filter checkboxes keep their own size. */
+.ps .ps-editor textarea {
+  border-color: var(--control-line);
+}
+.ps .toolbar input[type="checkbox"] {
+  width: auto;
+}

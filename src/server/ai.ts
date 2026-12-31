@@ -2,7 +2,7 @@ import { AppError } from './errors.js';
 
 /**
  * The only door to a language model for AI-assisted features. The implementation is in
- * anthropic/provider.ts; `noAi` reports AI-powered work as waiting, never fakes it.
+ * anthropic/provider.ts. Without a key, AI-powered work waits; it is never faked.
  */
 export interface AiRequest {
   purpose: 'execution' | 'rule_ai' | 'summary' | 'query' | 'classification' | 'preprocess' | 'postprocess';
@@ -47,9 +47,3 @@ export class AiRefused extends AppError {
     super(422, message);
   }
 }
-
-export const noAi: AiProvider = {
-  available: () => false,
-  generateJson: () => Promise.reject(new Error('No AI provider configured')),
-  generateText: () => Promise.reject(new Error('No AI provider configured')),
-};

@@ -29,12 +29,15 @@ function useWrite(reload: () => void) {
   return { write, notice: error ? <ErrorNotice message={error} /> : null };
 }
 
+const focusOnOpen = (node: HTMLElement | null) => node?.focus();
+
 function EntityDetail({ id }: { id: string }) {
   const { data, error } = useLoad<{ entity: { name: string; kind: string }; claims: Claim[] }>(`/insights/entities/${encodeURIComponent(id)}`);
   if (error) return <ErrorNotice message={error} />;
-  if (!data) return null;
+  if (!data) return <p className="loading">Loading…</p>;
   return (
-    <section className="card stack" aria-label={data.entity.name}>
+    // Opened from a card further down: focus moves here, which also scrolls it into view.
+    <section className="card stack" aria-label={data.entity.name} tabIndex={-1} ref={focusOnOpen}>
       <h2 className="wrap">
         {data.entity.name} <span className="muted">{data.entity.kind}</span>
       </h2>
@@ -101,13 +104,7 @@ function EntityList({
       )}
       <details>
         <summary>Merge two entities</summary>
-        <form
-          className="toolbar"
-          onSubmit={(e) => {
-            e.preventDefault();
-            merge(keep, drop);
-          }}
-        >
+        <form className="toolbar" onSubmit={(e) => e.preventDefault()}>
           <label>
             Keep
             <select required value={keep} onChange={(e) => setKeep(e.target.value)}>
@@ -132,7 +129,7 @@ function EntityList({
                 ))}
             </select>
           </label>
-          <button type="submit">Merge (cannot be undone)</button>
+          <ConfirmButton label="Merge" confirmLabel="Merge (cannot be undone)" disabled={!keep || !drop} onConfirm={() => merge(keep, drop)} />
         </form>
       </details>
       <ul className="cards insight-list">
@@ -352,12 +349,16 @@ function RecordList({ records, reload, actions }: { records: Stored[]; reload: (
             <SourceLink source={r.source} />
             {actions && (
               <div className="toolbar">
-                <button type="button" onClick={() => write(`/insights/records/${r.id}`, 'PATCH', { status: 'resolved' })}>
-                  Mark resolved
-                </button>
-                <button type="button" onClick={() => write(`/insights/records/${r.id}`, 'PATCH', { status: 'dismissed' })}>
-                  Dismiss
-                </button>
+                <ConfirmButton
+                  label="Mark resolved"
+                  confirmLabel="Resolve and remove from this list"
+                  onConfirm={() => write(`/insights/records/${r.id}`, 'PATCH', { status: 'resolved' })}
+                />
+                <ConfirmButton
+                  label="Dismiss"
+                  confirmLabel="Dismiss and remove from this list"
+                  onConfirm={() => write(`/insights/records/${r.id}`, 'PATCH', { status: 'dismissed' })}
+                />
               </div>
             )}
           </li>

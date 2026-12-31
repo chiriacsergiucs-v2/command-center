@@ -1,6 +1,7 @@
 import { type FormEvent, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../../api';
+import { useReturnFocus } from '../../discard';
 import { ErrorNotice, errorText, formatTime, Skeleton, useLoad } from './shared';
 
 export interface SessionSummary {
@@ -36,6 +37,11 @@ const PAGE_SIZE = 25;
 function BulkBar({ ids, onDone }: { ids: string[]; onDone: (message: string) => void }) {
   const [tag, setTag] = useState('');
   const [confirming, setConfirming] = useState(false);
+  const trigger = useReturnFocus();
+  const cancel = () => {
+    setConfirming(false);
+    trigger.returnFocus();
+  };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const count = `${ids.length} session${ids.length === 1 ? '' : 's'}`;
@@ -81,7 +87,7 @@ function BulkBar({ ids, onDone }: { ids: string[]; onDone: (message: string) => 
           Add tag
         </button>
         {!confirming && (
-          <button type="button" disabled={busy} onClick={() => setConfirming(true)}>
+          <button type="button" ref={trigger.ref} disabled={busy} onClick={() => setConfirming(true)}>
             Delete…
           </button>
         )}
@@ -92,7 +98,7 @@ function BulkBar({ ids, onDone }: { ids: string[]; onDone: (message: string) => 
           <p>Delete {count}, with messages and revision history? This cannot be undone.</p>
           <div className="notice">
             {/* biome-ignore lint/a11y/noAutofocus: focus moves to the confirmation the user just asked for */}
-            <button type="button" autoFocus disabled={busy} onClick={() => setConfirming(false)}>
+            <button type="button" autoFocus disabled={busy} onClick={cancel}>
               Cancel
             </button>
             <button type="button" className="danger" disabled={busy} onClick={() => void remove()}>
@@ -114,8 +120,14 @@ export function SessionList() {
   // Dates are picked as local days; the server compares instants.
   const from = query.get('from');
   const to = query.get('to');
-  if (from) query.set('from', new Date(`${from}T00:00:00`).toISOString());
-  if (to) query.set('to', new Date(`${to}T23:59:59.999`).toISOString());
+  // A hand-edited address can hold anything; an invalid date is dropped instead of thrown.
+  const instant = (key: string, value: string) => {
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) query.delete(key);
+    else query.set(key, date.toISOString());
+  };
+  if (from) instant('from', `${from}T00:00:00`);
+  if (to) instant('to', `${to}T23:59:59.999`);
   query.set('page', String(page));
   query.set('page_size', String(PAGE_SIZE));
   const list = useLoad<ListResponse>(`/sessions?${query}`);

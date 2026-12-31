@@ -22,6 +22,7 @@ export function Library() {
   const [picked, setPicked] = useState<string[]>([]);
   const [imported, setImported] = useState('');
   const navigate = useNavigate();
+  const [template, setTemplate] = useState('');
   const action = useAction();
 
   const query = new URLSearchParams();
@@ -73,15 +74,7 @@ export function Library() {
         <button type="submit" disabled={action.busy}>
           Create
         </button>
-        <select
-          aria-label="New from template"
-          disabled={action.busy}
-          value=""
-          onChange={(e) => {
-            const t = allTemplates.data?.prompts.find((p) => p.id === e.target.value);
-            if (t) void duplicate(t.id, t.title);
-          }}
-        >
+        <select aria-label="New from template" disabled={action.busy} value={template} onChange={(e) => setTemplate(e.target.value)}>
           <option value="">New from template…</option>
           {allTemplates.data?.prompts.map((p) => (
             <option key={p.id} value={p.id}>
@@ -89,6 +82,16 @@ export function Library() {
             </option>
           ))}
         </select>
+        <button
+          type="button"
+          disabled={action.busy || !template}
+          onClick={() => {
+            const t = allTemplates.data?.prompts.find((p) => p.id === template);
+            if (t) void duplicate(t.id, t.title);
+          }}
+        >
+          Create from template
+        </button>
       </form>
       <div className="toolbar">
         <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search prompts" aria-label="Search prompts" />

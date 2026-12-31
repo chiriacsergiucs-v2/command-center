@@ -154,7 +154,7 @@ export function Anthropic() {
             </div>
           </form>
           <form
-            key={`${data.defaultModel}:${data.backgroundModel}:${data.batchBackground}:${data.monthlyLimitUsd}:${data.tokenCap}:${models.data?.models.length ?? 0}`}
+            key={`${data.defaultModel}:${data.backgroundModel}:${data.batchBackground}:${data.monthlyLimitUsd}:${data.tokenCap}`}
             className="card stack"
             onSubmit={saveLimits}
           >
@@ -166,7 +166,8 @@ export function Anthropic() {
             ).map(([name, title, value]) => (
               <label key={name}>
                 {title}
-                <select name={name} defaultValue={value}>
+                {/* Remounted when the list arrives, so the saved model is selected; the rest of the form keeps what was typed. */}
+                <select key={models.data?.models.length ?? 0} name={name} defaultValue={value}>
                   {!models.data?.models.some((m) => m.id === value) && <option value={value}>{value}</option>}
                   {models.data?.models.map((m) => (
                     <option key={m.id} value={m.id}>
@@ -202,7 +203,12 @@ export function Anthropic() {
           <details className="card">
             <summary>Prices, USD per million tokens</summary>
             {data.prices.map((p) => (
-              <form key={`${p.model}:${p.inputUsd}:${p.outputUsd}:${p.cacheReadUsd}:${p.cacheWriteUsd}`} className="toolbar" onSubmit={savePrice}>
+              <form
+                key={`${p.model}:${p.inputUsd}:${p.outputUsd}:${p.cacheReadUsd}:${p.cacheWriteUsd}`}
+                className="toolbar"
+                aria-label={p.model}
+                onSubmit={savePrice}
+              >
                 <input type="hidden" name="model" value={p.model} />
                 <strong>{p.model}</strong>
                 {p.long && (

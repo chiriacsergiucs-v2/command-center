@@ -4,7 +4,8 @@ import { audit } from '../audit.js';
 import { type Db, newId, now, sha256 } from '../db.js';
 import { AppError } from '../errors.js';
 import { enqueue, type Job } from '../jobs.js';
-import { detachSources, indexSession, removeMessageDocs, setSourceTags } from './store.js';
+import { insertDoc, removeDocs } from '../search.js';
+import { detachSources, indexSession, setSourceTags } from './store.js';
 
 export interface IngestActor {
   /** Audit actor: user id, 'token:<id>' or 'system'. */
@@ -239,9 +240,8 @@ function apply(db: Db, data: ParsedSessionExport, requestHash: string, actor: In
     purgeAiCache(db, [sessionId]);
     db.prepare('DELETE FROM messages WHERE id IN (SELECT value FROM json_each(?))').run(JSON.stringify(removed));
   }
-  removeMessageDocs(db, [...removed, ...changedIds]);
-  const index = db.prepare("INSERT INTO search_fts (kind, ref_id, title, body) VALUES ('message', ?, '', ?)");
-  for (const m of toIndex) index.run(m.id, m.content);
+  removeDocs(db, 'message', [...removed, ...changedIds]);
+  for (const m of toIndex) insertDoc(db, 'message', m.id, '', m.content);
 
   setSourceTags(db, sessionId, tags);
   indexSession(db, sessionId);

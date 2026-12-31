@@ -37,6 +37,8 @@ const noEdits: Edits = { data: {} };
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 /** `itemId` "new" creates an item. */
+let justCreated = '';
+
 export function ItemDrawer({
   collection,
   itemId,
@@ -57,7 +59,11 @@ export function ItemDrawer({
   const others = useLoad<{ items: Item[] }>(isNew ? null : `${base}/items?limit=500&sort=title&dir=asc`);
   const [edits, setEdits] = useState<Edits>(noEdits);
   const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
+  // Creating remounts the drawer under the new id, so that one announces it.
+  const [notice, setNotice] = useState(() => (itemId === justCreated ? 'Created' : ''));
+  useEffect(() => {
+    justCreated = '';
+  }, []);
   const [busy, setBusy] = useState(false);
   const [mergeId, setMergeId] = useState('');
   const dialog = useRef<HTMLDialogElement>(null);
@@ -121,6 +127,7 @@ export function ItemDrawer({
       const data = Object.fromEntries(Object.entries(changed).filter(([, v]) => v !== null && v !== ''));
       void run(async () => {
         const created = await send<Item>(`${base}/items`, 'POST', { title, data, status: status || null });
+        justCreated = created.id;
         onOpen(created.id);
       }, 'Created');
       return;
@@ -177,7 +184,7 @@ export function ItemDrawer({
         </p>
       )}
       {(isNew || item) && (
-        <form className="stack" onSubmit={save}>
+        <form className="stack" onSubmit={save} inert={busy}>
           <label>
             Title
             <input required maxLength={300} value={title} onChange={(e) => setEdits({ ...edits, title: e.target.value })} />
@@ -233,7 +240,8 @@ export function ItemDrawer({
                   void api(`${base}/items/${item.id}`, 'DELETE').then(
                     () => {
                       onChanged();
-                      onClose();
+                      // Closing the element returns focus to the page; unmounting it would drop focus.
+                      dialog.current?.close();
                     },
                     (e) => setError(errorText(e)),
                   )
@@ -301,7 +309,7 @@ export function ItemDrawer({
                     .filter((i) => i.id !== item.id)
                     .map((i) => (
                       <li key={i.id} className="card">
-                        <button type="button" className="link" onClick={() => onOpen(i.id)}>
+                        <button type="button" className="link" onClick={() => discard.guard(() => onOpen(i.id))}>
                           {i.title}
                         </button>{' '}
                         (likely duplicate by {group.reason === 'key' ? 'dedupe key' : 'similar title'}){' '}
