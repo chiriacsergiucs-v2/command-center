@@ -275,6 +275,59 @@ async function workflow(browser, width) {
     await button('Run').click();
     await page.waitForURL(/\/execution\/[^/]+$/);
     await see('The fake model says hello.');
+
+    step('one pipeline editor after saving and switching');
+    await nav('Postprocessing');
+    const pipelineName = page.getByLabel('Name', { exact: true });
+    const oneEditor = async (when, histories) => {
+      // The lists reload after a save: let them land before counting.
+      await page.waitForLoadState('networkidle');
+      const editors = await button('Save pipeline').count();
+      const runs = await page.getByRole('heading', { name: 'Run history' }).count();
+      if (editors !== 1 || runs !== histories) problems.push(`${when}: ${editors} pipeline editors and ${runs} run histories`);
+    };
+    const addPipeline = async (title) => {
+      await pipelineName.fill(title);
+      await page.getByRole('combobox', { name: 'Add step' }).selectOption('summarise');
+      await button('Add step').click();
+      await button('Save pipeline').click();
+      await see('Saved');
+      await oneEditor(`after saving ${title}`, 1);
+    };
+    await pipelineName.waitFor();
+    await addPipeline('First pipeline');
+    await button('New pipeline').click();
+    await oneEditor('after "New pipeline"', 0);
+    await addPipeline('Second pipeline');
+    await page.getByRole('combobox', { name: 'Pipeline', exact: true }).selectOption({ label: 'First pipeline' });
+    await oneEditor('after choosing the first pipeline', 1);
+    if ((await pipelineName.inputValue()) !== 'First pipeline') problems.push('the editor does not show the chosen pipeline');
+    await fits('postprocessing');
+
+    step('a long collection name does not widen any page');
+    // The longest name the form takes, with nowhere to break.
+    const long = 'Unbreakable'.repeat(10).slice(0, 100);
+    await nav('Collections');
+    // The pipeline editor also has a "Name" field: wait until this page has replaced it.
+    await page.getByRole('heading', { name: 'Create a collection' }).waitFor();
+    await page.getByLabel('Name', { exact: true }).fill(long);
+    await page.getByLabel(/slug/).fill('long-name');
+    await button('Create').click();
+    await page.waitForURL('**/collections/long-name/settings');
+    await page.getByRole('heading', { level: 1 }).waitFor();
+    await fits('settings of a long-named collection');
+    await nav('Collections');
+    await page.getByRole('link', { name: long, exact: true }).waitFor();
+    await fits('collection list with a long name');
+    await page.getByRole('link', { name: long, exact: true }).click();
+    await button('New item').waitFor();
+    await fits('collection with a long name');
+    await nav('Rules');
+    await page.getByRole('link', { name: 'New rule' }).click();
+    await page.getByRole('combobox', { name: 'Add action' }).selectOption('add_item');
+    await button('Add action').click();
+    await page.getByRole('combobox', { name: /^Collection/ }).selectOption('long-name');
+    await fits('rule editor with a long collection name');
   } catch (e) {
     problems.push(`at ${page.url()}: ${e.message}`);
     console.log(

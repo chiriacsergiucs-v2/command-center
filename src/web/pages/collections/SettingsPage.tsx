@@ -11,9 +11,10 @@ import {
   statusSchema,
 } from '../../../shared/collections';
 import { api } from '../../api';
+import { useUnsavedWarning } from '../../discard';
 import { ReprocessPanel } from '../rules/Reprocess';
 import { toKey } from './ListPage';
-import { ConfirmButton, ErrorNote, errorText, Loadable, move, send, useLoad } from './util';
+import { ConfirmButton, ErrorNote, errorText, Loadable, move, useLoad } from './util';
 
 type Detail = Collection & { extractionSchema: unknown };
 type SubField = NonNullable<FieldOptions['fields']>[number];
@@ -33,7 +34,19 @@ const lines = (list: string[] | undefined) => (list ?? []).join('\n');
 export function SettingsPage() {
   const { slug = '' } = useParams();
   const load = useLoad<Detail>(`/collections/${encodeURIComponent(slug)}`);
-  return <Loadable load={load}>{(c) => <Settings key={c.id} collection={c} reload={load.reload} />}</Loadable>;
+  return (
+    <>
+      {load.error && !load.data && (
+        <>
+          <p>
+            <Link to="/collections">← Collections</Link>
+          </p>
+          <h1>Collection not available</h1>
+        </>
+      )}
+      <Loadable load={load}>{(c) => <Settings key={c.id} collection={c} reload={load.reload} />}</Loadable>
+    </>
+  );
 }
 
 /** Runs a save and reports the outcome next to its button. */
@@ -69,6 +82,7 @@ function General({ collection, reload }: { collection: Detail; reload: () => voi
   const [description, setDescription] = useState(collection.description ?? '');
   const [instructions, setInstructions] = useState(collection.extractionInstructions ?? '');
   const [dedupe, setDedupe] = useState(collection.dedupeKeyFields);
+  const markSaved = useUnsavedWarning([name, description, instructions, dedupe]);
   const save = useSave();
   return (
     <form
@@ -76,12 +90,13 @@ function General({ collection, reload }: { collection: Detail; reload: () => voi
       onSubmit={(e) => {
         e.preventDefault();
         void save.run(async () => {
-          await send(`/collections/${collection.id}`, 'PATCH', {
+          await api(`/collections/${collection.id}`, 'PATCH', {
             name,
             description: description || null,
             extractionInstructions: instructions || null,
             dedupeKeyFields: dedupe,
           });
+          markSaved();
           reload();
         });
       }}
@@ -190,57 +205,80 @@ function TypeOptions({
         </select>
       </label>
     );
-  if (type === 'list') {
-    const subs = options.fields ?? [];
-    const set = (i: number, patch: Partial<SubField>) => onChange({ ...options, fields: subs.map((s, j) => (j === i ? { ...s, ...patch } : s)) });
-    return (
-      <div className="records">
-        {subs.map((sub, i) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: rows have no id and every input in them is controlled by value
-          <fieldset key={i}>
-            <legend>Entry field {i + 1}</legend>
-            <label>
-              Label
-              <input
-                value={sub.label}
-                onChange={(e) => set(i, { label: e.target.value, ...(sub.key === toKey(sub.label) ? { key: toKey(e.target.value) } : {}) })}
-              />
-            </label>
-            <label>
-              Key
-              <input spellCheck={false} value={sub.key} onChange={(e) => set(i, { key: e.target.value })} />
-            </label>
-            <label>
-              Type
-              <select value={sub.type} onChange={(e) => set(i, { type: e.target.value as SubField['type'], options: {} })}>
-                {fieldTypes
-                  .filter((t) => t !== 'list' && t !== 'reference')
-                  .map((t) => (
-                    <option key={t}>{t}</option>
-                  ))}
-              </select>
-            </label>
-            <label className="check">
-              <input type="checkbox" checked={sub.required} onChange={(e) => set(i, { required: e.target.checked })} />
-              Required
-            </label>
-            <TypeOptions type={sub.type} options={sub.options ?? {}} onChange={(o) => set(i, { options: o })} collections={collections} />
-            <Order
-              index={i}
-              count={subs.length}
-              label={sub.label || 'entry field'}
-              onMove={(to) => onChange({ ...options, fields: move(subs, i, to) })}
-              onRemove={() => onChange({ ...options, fields: subs.filter((_, j) => j !== i) })}
-            />
-          </fieldset>
-        ))}
-        <button type="button" onClick={() => onChange({ ...options, fields: [...subs, { key: '', label: '', type: 'text', required: false }] })}>
-          Add entry field
-        </button>
-      </div>
-    );
-  }
+  if (type === 'list') return <ListOptions options={options} onChange={onChange} collections={collections} />;
   return null;
+}
+
+/** Sub-fields have no id, so one is kept beside each: an open Remove confirmation then moves with its row. */
+function ListOptions({
+  options,
+  onChange,
+  collections,
+}: {
+  options: FieldOptions;
+  onChange: (o: FieldOptions) => void;
+  collections: { slug: string; name: string }[];
+}) {
+  const subs = options.fields ?? [];
+  const [ids, setIds] = useState(() => subs.map(() => ++uid));
+  const set = (i: number, patch: Partial<SubField>) => onChange({ ...options, fields: subs.map((s, j) => (j === i ? { ...s, ...patch } : s)) });
+  return (
+    <div className="records">
+      {subs.map((sub, i) => (
+        <fieldset key={ids[i]}>
+          <legend>Entry field {i + 1}</legend>
+          <label>
+            Label
+            <input
+              value={sub.label}
+              onChange={(e) => set(i, { label: e.target.value, ...(sub.key === toKey(sub.label) ? { key: toKey(e.target.value) } : {}) })}
+            />
+          </label>
+          <label>
+            Key
+            <input spellCheck={false} value={sub.key} onChange={(e) => set(i, { key: e.target.value })} />
+          </label>
+          <label>
+            Type
+            <select value={sub.type} onChange={(e) => set(i, { type: e.target.value as SubField['type'], options: {} })}>
+              {fieldTypes
+                .filter((t) => t !== 'list' && t !== 'reference')
+                .map((t) => (
+                  <option key={t}>{t}</option>
+                ))}
+            </select>
+          </label>
+          <label className="check">
+            <input type="checkbox" checked={sub.required} onChange={(e) => set(i, { required: e.target.checked })} />
+            Required
+          </label>
+          <TypeOptions type={sub.type} options={sub.options ?? {}} onChange={(o) => set(i, { options: o })} collections={collections} />
+          <Order
+            index={i}
+            count={subs.length}
+            label={sub.label || 'entry field'}
+            onMove={(to) => {
+              setIds(move(ids, i, to));
+              onChange({ ...options, fields: move(subs, i, to) });
+            }}
+            onRemove={() => {
+              setIds(ids.filter((_, j) => j !== i));
+              onChange({ ...options, fields: subs.filter((_, j) => j !== i) });
+            }}
+          />
+        </fieldset>
+      ))}
+      <button
+        type="button"
+        onClick={() => {
+          setIds([...ids, ++uid]);
+          onChange({ ...options, fields: [...subs, { key: '', label: '', type: 'text', required: false }] });
+        }}
+      >
+        Add entry field
+      </button>
+    </div>
+  );
 }
 
 const cleanOptions = (o: FieldOptions): FieldOptions => ({
@@ -255,6 +293,7 @@ function Fields({ collection, reload }: { collection: Detail; reload: () => void
   const [fields, setFields] = useState<Draft[]>(() =>
     collection.fields.map((f) => ({ uid: ++uid, saved: true, key: f.key, label: f.label, type: f.type, required: f.required, options: f.options ?? {} })),
   );
+  const markSaved = useUnsavedWarning(fields.map(({ uid: _, saved: __, ...f }) => f));
   const save = useSave();
   const set = (i: number, patch: Partial<Draft>) => setFields(fields.map((f, j) => (j === i ? { ...f, ...patch } : f)));
   return (
@@ -269,8 +308,9 @@ function Fields({ collection, reload }: { collection: Detail; reload: () => void
               throw new Error(`${f.label || f.key || 'Field'}: ${parsed.error.issues.map((x) => `${x.path.join('.')} ${x.message}`).join('; ')}`);
             return parsed.data;
           });
-          await send(`/collections/${collection.id}/fields`, 'PUT', { fields: next });
+          await api(`/collections/${collection.id}/fields`, 'PUT', { fields: next });
           setFields((all) => all.map((f) => ({ ...f, saved: true })));
+          markSaved();
           reload();
         });
       }}
@@ -334,6 +374,7 @@ function Statuses({ collection, reload }: { collection: Detail; reload: () => vo
   const [statuses, setStatuses] = useState(() =>
     collection.statuses.map((s) => ({ uid: ++uid, saved: true, key: s.key, label: s.label, isTerminal: s.isTerminal })),
   );
+  const markSaved = useUnsavedWarning(statuses.map(({ uid: _, saved: __, ...s }) => s));
   const save = useSave();
   const set = (i: number, patch: Partial<(typeof statuses)[number]>) => setStatuses(statuses.map((s, j) => (j === i ? { ...s, ...patch } : s)));
   return (
@@ -343,8 +384,9 @@ function Statuses({ collection, reload }: { collection: Detail; reload: () => vo
         e.preventDefault();
         void save.run(async () => {
           const next: StatusInput[] = statuses.map((s) => statusSchema.parse({ key: s.key, label: s.label, isTerminal: s.isTerminal }));
-          await send(`/collections/${collection.id}/statuses`, 'PUT', { statuses: next });
+          await api(`/collections/${collection.id}/statuses`, 'PUT', { statuses: next });
           setStatuses((all) => all.map((s) => ({ ...s, saved: true })));
+          markSaved();
           reload();
         });
       }}

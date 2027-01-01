@@ -8,11 +8,11 @@ export interface ComposeLibrary {
   template(id: string): { body: string; components?: Component[]; variables?: Variable[] } | undefined;
 }
 
-export interface ComposeIssue {
+interface ComposeIssue {
   componentId: string | null;
   message: string;
 }
-export interface MissingParameter {
+interface MissingParameter {
   componentId: string | null;
   snippetId: string;
   parameter: string;

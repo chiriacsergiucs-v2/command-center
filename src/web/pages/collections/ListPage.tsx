@@ -1,7 +1,9 @@
 import { type FormEvent, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import type { Collection } from '../../../shared/collections';
-import { ErrorNote, errorText, Loadable, send, useLoad } from './util';
+import { api } from '../../api';
+import { Clamp } from '../../ui';
+import { ErrorNote, errorText, Loadable, useLoad } from './util';
 
 interface Summary {
   id: string;
@@ -38,12 +40,12 @@ export function ListPage() {
     setError('');
     try {
       const made = template
-        ? await send<Collection>('/collections/from-template', 'POST', {
+        ? await api<Collection>('/collections/from-template', 'POST', {
             template,
             ...(name.trim() ? { name } : {}),
             ...(finalSlug ? { slug: finalSlug } : {}),
           })
-        : await send<Collection>('/collections', 'POST', { name, slug: finalSlug });
+        : await api<Collection>('/collections', 'POST', { name, slug: finalSlug });
       void navigate(`/collections/${made.slug}${template ? '' : '/settings'}`);
     } catch (e) {
       setError(errorText(e));
@@ -62,10 +64,12 @@ export function ListPage() {
             <div className="cards">
               {collections.map((c) => (
                 <article className="card" key={c.id}>
-                  <h2>
+                  <Clamp as="h2" lines={2}>
                     <Link to={`/collections/${c.slug}`}>{c.name}</Link>
-                  </h2>
-                  <p>{c.description}</p>
+                  </Clamp>
+                  <Clamp as="p" lines={3}>
+                    {c.description}
+                  </Clamp>
                   <p>
                     {c.itemCount} item{c.itemCount === 1 ? '' : 's'}
                     {c.unreviewedCount > 0 && <span className="badge warn">{c.unreviewedCount} unreviewed</span>}
@@ -100,6 +104,7 @@ export function ListPage() {
             pattern="[a-z0-9][a-z0-9\-]{0,59}"
             title="Lowercase letters, digits and hyphens, starting with a letter or digit"
             value={finalSlug}
+            spellCheck={false}
             onChange={(e) => setSlug(e.target.value)}
           />
         </label>

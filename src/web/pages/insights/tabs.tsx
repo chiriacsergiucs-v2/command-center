@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../../api';
+import { plural } from '../../format';
 import { ConfirmButton } from '../collections/util';
 import { ErrorNotice, errorText, useLoad } from '../sessions/shared';
 import { type Claim, ClaimCard, Loaded, type Source, SourceLink } from './parts';
@@ -22,9 +23,15 @@ interface Named {
 /** Runs a write, then reloads; errors are shown, not swallowed. */
 function useWrite(reload: () => void) {
   const [error, setError] = useState('');
-  const write = (path: string, method: string, body: unknown) => {
+  const write = (path: string, method: string, body: unknown, done?: () => void) => {
     setError('');
-    api(path, method, body).then(reload, (e: unknown) => setError(errorText(e)));
+    api(path, method, body).then(
+      () => {
+        done?.();
+        reload();
+      },
+      (e: unknown) => setError(errorText(e)),
+    );
   };
   return { write, notice: error ? <ErrorNotice message={error} /> : null };
 }
@@ -139,7 +146,7 @@ function EntityList({
               <strong>{e.name}</strong>
             </button>
             <div className="muted">
-              {e.kind} · {e.sessions} session(s) · {e.claims} claim(s)
+              {e.kind} · {plural(e.sessions, 'session')} · {plural(e.claims, 'claim')}
             </div>
             {e.aliases.length > 0 && <div className="muted">also: {e.aliases.join(', ')}</div>}
           </li>
@@ -403,8 +410,36 @@ interface Decision {
   source: Source;
 }
 
+/** The status is written by the button, so that arrowing through the options writes nothing. */
+function DecisionRow({ decision, onSave }: { decision: Decision; onSave: (status: string) => void }) {
+  const [status, setStatus] = useState(decision.status);
+  const summary = useId();
+  return (
+    <li className="card stack">
+      <div className="content" id={summary}>
+        {decision.summary}
+      </div>
+      <SourceLink source={decision.source} />
+      <div className="toolbar">
+        <label>
+          Status
+          <select value={status} onChange={(e) => setStatus(e.target.value)}>
+            {['open', 'decided', 'reversed'].map((s) => (
+              <option key={s}>{s}</option>
+            ))}
+          </select>
+        </label>
+        <button type="button" aria-describedby={summary} onClick={() => status !== decision.status && onSave(status)}>
+          Save status
+        </button>
+      </div>
+    </li>
+  );
+}
+
 function DecisionList({ decisions, reload }: { decisions: Decision[]; reload: () => void }) {
   const { write, notice } = useWrite(reload);
+  const [saved, setSaved] = useState('');
   if (decisions.length === 0)
     return (
       <p className="muted">
@@ -414,20 +449,19 @@ function DecisionList({ decisions, reload }: { decisions: Decision[]; reload: ()
   return (
     <div className="stack">
       {notice}
+      <p role="status" className="muted">
+        {saved}
+      </p>
       <ul className="plain-list">
         {decisions.map((d) => (
-          <li key={d.id} className="card stack">
-            <div className="content">{d.summary}</div>
-            <SourceLink source={d.source} />
-            <label>
-              Status
-              <select value={d.status} onChange={(e) => write(`/insights/decisions/${d.id}`, 'PATCH', { status: e.target.value })}>
-                {['open', 'decided', 'reversed'].map((s) => (
-                  <option key={s}>{s}</option>
-                ))}
-              </select>
-            </label>
-          </li>
+          <DecisionRow
+            key={d.id}
+            decision={d}
+            onSave={(status) => {
+              setSaved('');
+              write(`/insights/decisions/${d.id}`, 'PATCH', { status }, () => setSaved('Status saved.'));
+            }}
+          />
         ))}
       </ul>
     </div>

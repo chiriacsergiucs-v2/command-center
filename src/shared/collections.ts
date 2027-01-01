@@ -14,7 +14,7 @@ const baseOptions = {
 };
 
 /** Sub-fields of a list of records; lists and references cannot nest. */
-export const subFieldSchema = z.object({
+const subFieldSchema = z.object({
   key,
   label,
   type: z.enum(fieldTypes).exclude(['list', 'reference']),
@@ -22,7 +22,7 @@ export const subFieldSchema = z.object({
   options: z.object(baseOptions).optional(),
 });
 
-export const fieldOptionsSchema = z.object({
+const fieldOptionsSchema = z.object({
   ...baseOptions,
   /** reference: slug of the collection referenced items must belong to */
   collection: z.string().max(60).optional(),
@@ -63,7 +63,7 @@ export const collectionPatchSchema = z.object({
   dedupeKeyFields: z.array(key).max(10).optional(),
 });
 
-export const filterSchema = z.object({
+const filterSchema = z.object({
   field: z.string().max(60),
   op: z.enum(['eq', 'ne', 'contains', 'gt', 'gte', 'lt', 'lte', 'exists', 'not_exists']),
   value: z.unknown().optional(),

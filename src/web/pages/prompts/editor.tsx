@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import type { Component } from '../../../shared/prompts.js';
 import { api } from '../../api';
 import { useUnloadWarning } from '../../discard';
+import { Clamp } from '../../ui';
 import { ErrorNote, useAction, useLoad } from './common';
 import { Composer } from './composer';
 import { splitTags } from './library';
@@ -120,9 +121,9 @@ function Loaded({ initial }: { initial: Detail }) {
       <p>
         <Link to="/prompts">← Prompts</Link>
       </p>
-      <h1>
+      <Clamp as="h1" lines={3}>
         {prompt.title} <span className="ps-muted">v{version.version}</span>
-      </h1>
+      </Clamp>
       <DetailsForm prompt={prompt} onSaved={(p) => setDetail((d) => ({ ...d, prompt: p }))} />
       {/* biome-ignore lint/a11y/useSemanticElements: a labelled group of buttons; <fieldset> is for form fields and brings border and sizing styles */}
       <div className="toolbar" role="group" aria-label="View">

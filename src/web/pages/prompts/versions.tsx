@@ -81,12 +81,13 @@ export function Versions({
         <div className="card ps-notice" role="group" aria-label="Confirm unlock">
           <p>Rolling back to version {blocked} changes protected text. Unlock the affected text and roll back? This is audited.</p>
           <div className="toolbar">
-            {/* biome-ignore lint/a11y/noAutofocus: focus moves to the confirmation the user just asked for */}
-            <button type="button" className="primary" autoFocus onClick={() => rollback(blocked, true)}>
+            <button type="button" className="primary" onClick={() => rollback(blocked, true)}>
               Unlock and roll back
             </button>
             <button
               type="button"
+              // biome-ignore lint/a11y/noAutofocus: focus moves to the confirmation, on the choice that changes nothing
+              autoFocus
               onClick={() => {
                 setBlocked(null);
                 action.clear();
@@ -101,7 +102,7 @@ export function Versions({
         {list.data?.versions.map((v) => (
           <li key={v.version} className="card ps-head">
             <div className="ps-grow">
-              <strong>
+              <strong id={`version-${v.version}`}>
                 v{v.version}
                 {v.version === current ? ' (current)' : ''}
               </strong>{' '}
@@ -112,6 +113,7 @@ export function Versions({
               <Confirm
                 question={`Roll back to v${v.version}? A new version is created.`}
                 confirmLabel="Roll back"
+                describedBy={`version-${v.version}`}
                 disabled={action.busy || unsaved}
                 onConfirm={() => rollback(v.version, false)}
               >

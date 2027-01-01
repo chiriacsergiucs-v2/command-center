@@ -17,7 +17,7 @@ import { Deferred, enqueue, type Job, type JobHandler, type JobType, MAX_DEPTH, 
 import { aiLimit } from '../rate-limit.js';
 import { type ActionEnv, type Apply, type ApplyEnv, prepare } from './actions.js';
 import { loadSession, regexTest, type SessionData, selectSessions, withRegexBudget } from './context.js';
-import { askJson, Skip, WAITING } from './model.js';
+import { askJson, LOOP_REFUSED, Skip, SUPERSEDED, WAITING } from './model.js';
 import { getRule, ruleAtVersion } from './store.js';
 
 interface RunPayload {
@@ -31,7 +31,8 @@ interface RunPayload {
 
 const lineageKey = (ruleId: string, sessionId: string, revision: number) => `${ruleId}:${sessionId}:${revision}`;
 
-const inScope = (rule: Pick<RuleDefinition, 'scope'>, session: SessionData) => rule.scope === 'any' || (rule.scope === 'execution') === session.isExecution;
+const inScope = (rule: Pick<RuleDefinition, 'scope'>, session: Pick<SessionData, 'isExecution'>) =>
+  rule.scope === 'any' || (rule.scope === 'execution') === session.isExecution;
 
 const nextRunNo = (db: Db, ruleId: string, version: number, sessionId: string, revision: number): number =>
   (
@@ -138,7 +139,7 @@ function triggerRule(env: ApplyEnv, targetId: string): string {
     const runNo = nextRunNo(db, targetId, target.version, session.id, session.revision);
     db.prepare(
       `INSERT INTO rule_runs (id, rule_id, rule_version, session_id, session_revision, depth, status, error, finished_at, run_no) VALUES (?,?,?,?,?,?,'failed',?,?,?)`,
-    ).run(newId(), targetId, target.version, session.id, session.revision, MAX_DEPTH, 'recursion guard: loop or depth limit reached', now(), runNo);
+    ).run(newId(), targetId, target.version, session.id, session.revision, MAX_DEPTH, LOOP_REFUSED, now(), runNo);
     return 'refused by recursion guard';
   }
   // A manual chain gets a fresh run number; an automatic one stays idempotent at run 0.
@@ -156,14 +157,20 @@ async function runRule(db: Db, ai: AiProvider, job: Job): Promise<void> {
   if (!row || row.status === 'succeeded' || row.status === 'skipped') return;
   const session = loadSession(db, p.sessionId);
   if (!session) return;
-  if (session.revision !== p.revision) return finish(db, row.id, 'skipped', null, 'superseded by a newer session revision');
+  if (session.revision !== p.revision) return finish(db, row.id, 'skipped', null, SUPERSEDED);
   db.prepare("UPDATE rule_runs SET status = 'running', error = NULL, started_at = ? WHERE id = ?").run(now(), row.id);
-  const calls = { batchJob: job.id, freshSince: p.freshSince, epoch: cacheEpoch(db), sources: [session.id] };
+  // The longest input cut to the model limit in this run, recorded in its result.
+  let truncated = 0;
+  const onTruncate = (omitted: number) => {
+    truncated = Math.max(truncated, omitted);
+  };
+  const calls = { batchJob: job.id, freshSince: p.freshSince, epoch: cacheEpoch(db), sources: [session.id], onTruncate };
+  const cut = () => (truncated ? { truncatedCharacters: truncated } : {});
   try {
     const rule = ruleAtVersion(db, p.ruleId, p.version);
     const { trace, waiting } = await match(ai, rule.condition, session, calls);
-    if (waiting) return finish(db, row.id, 'skipped', { matched: null, trace }, waiting);
-    if (trace.result !== true) return finish(db, row.id, 'succeeded', { matched: false, trace }, null);
+    if (waiting) return finish(db, row.id, 'skipped', { matched: null, trace, ...cut() }, waiting);
+    if (trace.result !== true) return finish(db, row.id, 'succeeded', { matched: false, trace, ...cut() }, null);
     const env = { db, ai, session, ruleId: p.ruleId, runId: row.id, actor: `rule_run:${row.id}`, calls };
     const planned: { kind: string; apply?: Apply; skipped?: string }[] = [];
     let deferred: Deferred | undefined;
@@ -189,13 +196,19 @@ async function runRule(db: Db, ai: AiProvider, job: Job): Promise<void> {
       const current = db.prepare('SELECT current_revision AS r FROM sessions WHERE id = ? AND deleted_at IS NULL').get(p.sessionId) as
         | { r: number }
         | undefined;
-      if (current?.r !== p.revision) return finish(db, row.id, 'skipped', null, 'superseded by a newer session revision');
+      if (current?.r !== p.revision) return finish(db, row.id, 'skipped', null, SUPERSEDED);
       const applyEnv: ApplyEnv = { ...env, job, written: new Set(), trigger: (id) => triggerRule(applyEnv, id) };
       const actions = planned.map(({ kind, apply, skipped }) => (apply ? { kind, ...(apply(applyEnv) as object) } : { kind, skipped }));
       const reasons = [...new Set(planned.flatMap((a) => (a.skipped ? [a.skipped] : [])))];
       const refused = actions.some((a) => 'refused' in a);
-      if (refused) reasons.push('recursion guard: loop or depth limit reached');
-      finish(db, row.id, refused ? 'failed' : reasons.length ? 'skipped' : 'succeeded', { matched: true, trace, actions }, reasons.join('; ') || null);
+      if (refused) reasons.push(LOOP_REFUSED);
+      finish(
+        db,
+        row.id,
+        refused ? 'failed' : reasons.length ? 'skipped' : 'succeeded',
+        { matched: true, trace, actions, ...cut() },
+        reasons.join('; ') || null,
+      );
     })();
   } catch (e) {
     if (e instanceof Deferred) {
@@ -214,7 +227,11 @@ export async function previewRule(db: Db, ai: AiProvider, rule: RuleDefinition, 
   aiLimit(db, 'rule-preview');
   const session = loadSession(db, sessionId);
   if (!session) throw new AppError(404, 'Session not found');
-  const { trace, waiting } = await withRegexBudget(() => match(ai, rule.condition, session));
+  const { trace, waiting } = await withRegexBudget(() => match(ai, rule.condition, session)).catch((e: unknown) => {
+    // Why the model answer is unusable is for the user, not only for the log.
+    if (e instanceof PermanentError) throw new AppError(422, e.message);
+    throw e;
+  });
   return {
     matched: trace.result,
     inScope: inScope(rule, session),
@@ -295,8 +312,9 @@ export function createHandlers(db: Db, ai: AiProvider): Partial<Record<JobType, 
       // One transaction, so a retried job cannot queue a second set of runs.
       db.transaction(() => {
         for (const session of selectSessions(db, { sessionIds })) {
-          const data = loadSession(db, session.id);
-          if (!data || !inScope(rule, data)) continue;
+          // Only the scope matters here: loading the messages of every session would block for long.
+          const isExecution = !!db.prepare('SELECT 1 FROM executions WHERE session_id = ?').get(session.id);
+          if (!inScope(rule, { isExecution })) continue;
           const runNo = nextRunNo(db, ruleId, rule.version, session.id, session.revision);
           queueRun(db, { ruleId, version: rule.version, sessionId: session.id, revision: session.revision, runNo, freshSince }, needsAi(rule));
         }

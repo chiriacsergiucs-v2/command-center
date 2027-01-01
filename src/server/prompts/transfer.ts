@@ -167,14 +167,18 @@ export function importPrompts(db: Db, actor: string, file: ExportFile): string[]
     }
     // References and cycles are checked once everything exists.
     const lib = library(db);
+    // As in checkComposition: once per template and depth, or repeated references take exponential time.
+    const passed = new Map<string, number>();
     const visit = (promptId: string, stack: string[]) => {
       if (stack.includes(promptId) || stack.length > 10) throw new AppError(422, 'Imported templates form a cycle');
+      if ((passed.get(promptId) ?? -1) >= stack.length) return;
       const template = lib.template(promptId);
       if (!template) throw new AppError(422, 'Imported file refers to a missing template');
       for (const c of flatten(template.components ?? [])) {
         if (c.kind === 'template') visit(c.refId ?? '', [...stack, promptId]);
         if (c.kind === 'snippet' && !lib.snippet(c.refId ?? '')) throw new AppError(422, 'Imported file refers to a missing snippet');
       }
+      passed.set(promptId, stack.length);
     };
     for (const promptId of promptIds.values()) {
       visit(promptId, []);

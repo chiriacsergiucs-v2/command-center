@@ -1,5 +1,7 @@
 import { type FormEvent, useState } from 'react';
 import { api } from '../../api';
+import { dollars } from '../../format';
+import { ConfirmButton } from '../collections/util';
 import { ErrorNotice, errorText, Skeleton, useLoad } from '../sessions/shared';
 
 interface Price {
@@ -132,25 +134,23 @@ export function Anthropic() {
                   void run(async () => {
                     const result = await api<{ ok: boolean; model: string; costUsdMicros: number; error: string | null }>('/anthropic/test', 'POST');
                     if (!result.ok) throw new Error(result.error ?? 'Test failed');
-                    return `Connection works (${result.model}), cost $${(result.costUsdMicros / 1e6).toFixed(6)}.`;
+                    return `Connection works (${result.model}), cost ${dollars(result.costUsdMicros / 1e6, 6)}.`;
                   })
                 }
               >
                 Test connection
               </button>
-              <button
-                type="button"
+              <ConfirmButton
+                label="Remove key"
+                confirmLabel="Remove the saved key"
                 disabled={busy || !data.configured}
-                onClick={() => {
-                  if (window.confirm('Remove the saved API key?'))
-                    void run(async () => {
-                      await api('/anthropic/key', 'DELETE');
-                      return 'Key removed.';
-                    });
-                }}
-              >
-                Remove key
-              </button>
+                onConfirm={() =>
+                  void run(async () => {
+                    await api('/anthropic/key', 'DELETE');
+                    return 'Key removed.';
+                  })
+                }
+              />
             </div>
           </form>
           <form
@@ -177,7 +177,7 @@ export function Anthropic() {
                 </select>
               </label>
             ))}
-            <label>
+            <label className="check">
               <input name="batch" type="checkbox" defaultChecked={data.batchBackground} /> Send background AI rules and postprocessing as batches (half price;
               results can take up to 24 hours)
             </label>
@@ -191,8 +191,8 @@ export function Anthropic() {
               <input name="cap" type="number" min={1} step={1} defaultValue={data.tokenCap ?? ''} />
             </label>
             <p className="muted">
-              Spent this month: ${data.spentThisMonthUsd.toFixed(4)}
-              {data.pendingBatchUsd > 0 && `, plus up to $${data.pendingBatchUsd.toFixed(4)} in pending batches`}
+              Spent this month: {dollars(data.spentThisMonthUsd, 4)}
+              {data.pendingBatchUsd > 0 && `, plus up to ${dollars(data.pendingBatchUsd, 4)} in pending batches`}
             </p>
             <div>
               <button type="submit" disabled={busy}>
@@ -230,7 +230,7 @@ export function Anthropic() {
             <form className="toolbar" onSubmit={savePrice}>
               <label>
                 Model
-                <input name="model" required />
+                <input name="model" spellCheck={false} required />
               </label>
               {PRICE_FIELDS.map(([name, title]) => (
                 <label key={name}>

@@ -1,3 +1,4 @@
+import { bigrams } from '../collections/service.js';
 import type { Db } from '../db.js';
 
 const STALE_DAYS = 90;
@@ -41,7 +42,7 @@ function toSource(r: SourceRow): Source {
 const SESSION_JOIN = 'LEFT JOIN sessions s ON s.id = x.session_id AND s.deleted_at IS NULL';
 const SESSION_TITLE = 's.id AS sessionId, COALESCE(s.title, s.external_id) AS title';
 
-export function claimSources(db: Db, claimId: string): Source[] {
+function claimSources(db: Db, claimId: string): Source[] {
   return (
     db
       .prepare(`SELECT ${SESSION_TITLE}, x.excerpt, x.source_deleted AS deleted FROM claim_sources x ${SESSION_JOIN} WHERE x.claim_id = ? LIMIT 10`)
@@ -61,7 +62,7 @@ const CLAIM = `SELECT c.id, c.subject_entity_id AS entityId, e.canonical_name AS
   FROM claims c LEFT JOIN entities e ON e.id = c.subject_entity_id`;
 const toClaim = (db: Db, r: ClaimRow): Claim => ({ ...r, sources: claimSources(db, r.id) });
 
-export function claimById(db: Db, id: string): Claim | null {
+function claimById(db: Db, id: string): Claim | null {
   const row = db.prepare(`${CLAIM} WHERE c.id = ?`).get(id) as ClaimRow | undefined;
   return row ? toClaim(db, row) : null;
 }
@@ -102,7 +103,6 @@ const squash = (s: string) =>
     .replace(/\p{M}/gu, '')
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, '');
-const bigrams = (s: string) => new Set(Array.from({ length: Math.max(0, s.length - 1) }, (_, i) => s.slice(i, i + 2)));
 
 export function mergeSuggestions(list: Entity[]) {
   const prepared = list.slice(0, 500).map((e) => {
@@ -131,8 +131,8 @@ export function mergeSuggestions(list: Entity[]) {
 
 // ---------- trends ----------
 
-export type Bucket = 'day' | 'week' | 'month';
-export type TrendOf = 'entities' | 'topics';
+type Bucket = 'day' | 'week' | 'month';
+type TrendOf = 'entities' | 'topics';
 
 export function trends(db: Db, bucket: Bucket, of: TrendOf) {
   // Week buckets are labelled by their Monday.
@@ -245,7 +245,7 @@ const STOP = new Set([
   'cum',
 ]);
 
-export const keywords = (text: string): string[] =>
+const keywords = (text: string): string[] =>
   [
     ...new Set(
       text
@@ -335,7 +335,7 @@ export function repeated(db: Db) {
 
 // ---------- records ----------
 
-export interface Record_ {
+interface Record_ {
   id: string;
   kind: string;
   body: string;
@@ -379,7 +379,7 @@ export function decisions(db: Db, status?: string) {
 
 // ---------- knowledge gaps ----------
 
-export interface Gap {
+interface Gap {
   id: string;
   scope: 'collection' | 'item' | 'topic' | 'entity';
   title: string;
@@ -480,7 +480,7 @@ export function actionableInsights(db: Db) {
 
 // ---------- retrieval for natural-language query ----------
 
-export interface Hit {
+interface Hit {
   kind: string;
   refId: string;
   title: string;

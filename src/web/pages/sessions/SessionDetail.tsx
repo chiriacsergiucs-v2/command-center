@@ -3,6 +3,8 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import type { Published } from '../../../shared/publish';
 import { api } from '../../api';
 import { useReturnFocus } from '../../discard';
+import { plural } from '../../format';
+import { Clamp } from '../../ui';
 import type { SessionSummary } from './SessionList';
 import { ErrorNotice, errorText, formatTime, Skeleton, useLoad } from './shared';
 
@@ -150,10 +152,15 @@ function Tags({ id, initial }: { id: string; initial: string[] }) {
           New tag
           <input value={draft} maxLength={60} onChange={(e) => setDraft(e.target.value)} />
         </label>
-        <button type="submit" disabled={busy || !draft.trim() || tags.length >= 50}>
+        <button type="submit" disabled={busy || !draft.trim() || tags.length >= 50} aria-describedby={tags.length >= 50 ? 'tag-limit' : undefined}>
           Add tag
         </button>
       </form>
+      {tags.length >= 50 && (
+        <p id="tag-limit" className="muted">
+          A session holds at most 50 tags. Remove one to add another.
+        </p>
+      )}
       {error && <ErrorNotice message={error} />}
     </section>
   );
@@ -291,7 +298,9 @@ export function SessionDetail() {
       {data && (
         <>
           <header className="stack wrap">
-            <h1>{data.session.title ?? data.session.external_id}</h1>
+            <Clamp as="h1" lines={3}>
+              {data.session.title ?? data.session.external_id}
+            </Clamp>
             <div className="muted">
               {[
                 data.session.source,
@@ -370,7 +379,8 @@ export function SessionDetail() {
                     <li key={r.revision} className="card wrap">
                       <strong>Revision {r.revision}</strong>
                       <div className="muted">
-                        {r.mode} · {r.message_count} messages · {formatTime(r.ingested_at)} · <span title={r.content_hash}>{r.content_hash.slice(0, 12)}</span>
+                        {r.mode} · {plural(r.message_count, 'message')} · {formatTime(r.ingested_at)} ·{' '}
+                        <span title={r.content_hash}>{r.content_hash.slice(0, 12)}</span>
                       </div>
                     </li>
                   ))}

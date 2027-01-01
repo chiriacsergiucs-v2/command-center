@@ -24,3 +24,7 @@ or an ADR is linked, not copied.
 
 - Confirm in a session opened on this repository alone that the hooks and `.mcp.json` servers load. They were only run by
   hand (2026-12-30).
+- Open owner decisions from the audits (2026-12-31, 2027-01-01): retention of derived text after a session is deleted;
+  whether deleted sessions may return; protected text in the audit log; a first-run setup token; export without a
+  password; a retention or quota limit on token pushes. The pull requests of those runs give the details.
+- The owner does not want a Render deployment (pull requests 4 and 5).

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { SessionFilter } from '../../../shared/rules';
 import { api } from '../../api';
 import { useKeepFocus } from '../../discard';
+import { plural } from '../../format';
 import { AiNotice, ErrorNote, errorText, useLoad } from '../collections/util';
 
 interface Summary {
@@ -78,7 +79,8 @@ export function ReprocessPanel({ url, disabled }: { url: string; disabled?: bool
         {summary && (
           <div className="stack">
             <p>
-              {summary.sessions} session(s) × {summary.rules} rule(s) = {summary.runs} run(s); {summary.estimatedModelRuns} need a model.
+              {plural(summary.sessions, 'session')} × {plural(summary.rules, 'rule')} = {plural(summary.runs, 'run')}; {summary.estimatedModelRuns}{' '}
+              {summary.estimatedModelRuns === 1 ? 'needs' : 'need'} a model.
             </p>
             {summary.estimatedModelRuns > 0 && <AiNotice available={summary.aiAvailable} />}
             {summary.queued ? (
@@ -87,7 +89,7 @@ export function ReprocessPanel({ url, disabled }: { url: string; disabled?: bool
               </p>
             ) : (
               <button type="button" className="primary" disabled={busy || disabled || summary.runs === 0} onClick={() => void run(false)}>
-                Reprocess {summary.sessions} session(s)
+                Reprocess {plural(summary.sessions, 'session')}
               </button>
             )}
           </div>

@@ -2,6 +2,7 @@ import { type FormEvent, useEffect, useState } from 'react';
 import { SNIPPET_KINDS, type SnippetKind, type Variable } from '../../../shared/prompts.js';
 import { api } from '../../api';
 import { useDiscardGuard, useKeepFocus } from '../../discard';
+import { Clamp } from '../../ui';
 import { Confirm, ErrorNote, label, useAction, useLoad, when } from './common';
 import { VariableList } from './composer';
 import type { Snippet } from './types';
@@ -116,7 +117,7 @@ function Form({
           </button>
           {initial && (
             <Confirm
-              question={`Delete "${initial.title}"?`}
+              question={`Delete “${initial.title}”?`}
               confirmLabel="Delete"
               onConfirm={() =>
                 void action.run(async () => {
@@ -152,7 +153,7 @@ export function SnippetsPage() {
     <div className="ps">
       <h1>Snippets</h1>
       <div className="toolbar">
-        <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search snippets" aria-label="Search snippets" />
+        <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search snippets…" aria-label="Search snippets" />
         <select aria-label="Kind" value={kind} onChange={(e) => setKind(e.target.value)}>
           <option value="">All kinds</option>
           {SNIPPET_KINDS.map((k) => (
@@ -185,7 +186,9 @@ export function SnippetsPage() {
       <ul className="cards ps-list">
         {list.data?.snippets.map((s) => (
           <li key={s.id} className="card">
-            <h2>{s.title}</h2>
+            <Clamp as="h2" lines={2}>
+              {s.title}
+            </Clamp>
             <p className="ps-muted">
               {label(s.kind)} · v{s.version}
               {s.parameters.length ? ` · ${s.parameters.map((p) => p.name).join(', ')}` : ''}
@@ -193,6 +196,7 @@ export function SnippetsPage() {
             <pre className="ps-text ps-clip">{s.body}</pre>
             <button
               type="button"
+              aria-label={`Edit ${s.title}`}
               onClick={() =>
                 discard.guard(() => {
                   setEditing(s);

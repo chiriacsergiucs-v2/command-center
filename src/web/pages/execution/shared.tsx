@@ -1,5 +1,6 @@
 import { type FormEvent, useState } from 'react';
 import { api, apiStream } from '../../api';
+import { dollars } from '../../format';
 import { ErrorNote } from '../prompts/common';
 
 export interface Execution {
@@ -26,7 +27,7 @@ export interface Execution {
   finishedAt: string | null;
 }
 
-export const usd = (micros: number) => `$${(micros / 1e6).toFixed(4)}`;
+export const usd = (micros: number) => dollars(micros / 1e6, 4);
 
 interface Live {
   id: string | null;
@@ -112,7 +113,8 @@ export function ReplyBox({ disabled, onSend }: { disabled: boolean; onSend: (con
     event.preventDefault();
     const sent = content;
     setContent('');
-    if (!(await onSend(sent))) setContent(sent);
+    // Restored only into an empty box: anything typed in the meantime stays.
+    if (!(await onSend(sent))) setContent((typed) => typed || sent);
   };
   return (
     <form className="ps-form" onSubmit={(e) => void submit(e)}>

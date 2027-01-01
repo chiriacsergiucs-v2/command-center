@@ -1,6 +1,8 @@
 import { type ChangeEvent, type FormEvent, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../../api';
+import { plural } from '../../format';
+import { Clamp } from '../../ui';
 import { Confirm, ErrorNote, useAction, useLoad, when } from './common';
 import type { Detail, Prompt } from './types';
 
@@ -60,7 +62,7 @@ export function Library() {
         throw new Error('The file is not valid JSON');
       }
       const result = await api<{ ids: string[] }>('/prompts/import', 'POST', data);
-      setImported(`Imported ${result.ids.length} prompt(s).`);
+      setImported(`Imported ${plural(result.ids.length, 'prompt')}.`);
       reload();
     });
     input.value = '';
@@ -70,7 +72,7 @@ export function Library() {
     <div className="ps">
       <h1>Prompts</h1>
       <form className="toolbar" onSubmit={create}>
-        <input name="title" required maxLength={200} placeholder="New prompt title" aria-label="New prompt title" />
+        <input name="title" required maxLength={200} placeholder="New prompt title…" aria-label="New prompt title" />
         <button type="submit" disabled={action.busy}>
           Create
         </button>
@@ -94,7 +96,7 @@ export function Library() {
         </button>
       </form>
       <div className="toolbar">
-        <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search prompts" aria-label="Search prompts" />
+        <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search prompts…" aria-label="Search prompts" />
         <select aria-label="Category" value={category} onChange={(e) => setCategory(e.target.value)}>
           <option value="">All categories</option>
           {facets.data?.categories.map((c) => (
@@ -140,9 +142,11 @@ export function Library() {
                 checked={picked.includes(p.id)}
                 onChange={(e) => setPicked(e.target.checked ? [...picked, p.id] : picked.filter((x) => x !== p.id))}
               />
-              <h2 className="ps-grow">
-                <Link to={`/prompts/${p.id}`}>{p.title}</Link>
-              </h2>
+              <div className="ps-grow">
+                <Clamp as="h2" lines={2}>
+                  <Link to={`/prompts/${p.id}`}>{p.title}</Link>
+                </Clamp>
+              </div>
               <button
                 type="button"
                 aria-pressed={p.favourite}
@@ -168,11 +172,12 @@ export function Library() {
               </p>
             )}
             <div className="toolbar">
-              <button disabled={action.busy} type="button" onClick={() => void duplicate(p.id)}>
+              <button disabled={action.busy} type="button" aria-label={`Duplicate ${p.title}`} onClick={() => void duplicate(p.id)}>
                 Duplicate
               </button>
               <Confirm
-                question={`Delete "${p.title}"?`}
+                name={`Delete ${p.title}`}
+                question={`Delete “${p.title}”?`}
                 confirmLabel="Delete"
                 onConfirm={() =>
                   void action.run(async () => {

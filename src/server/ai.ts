@@ -20,6 +20,8 @@ export interface AiRequest {
   sources?: string[];
   /** Deletion counter when the data was read, if that was well before the call. */
   epoch?: number;
+  /** Told how many characters of `data` were left out to fit the model input limit. */
+  onTruncate?(omitted: number): void;
 }
 
 export interface AiProvider {

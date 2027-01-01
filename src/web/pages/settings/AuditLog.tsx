@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { readable } from '../../format';
 import { ErrorNotice, formatTime, Skeleton, useLoad } from '../sessions/shared';
 
 interface Entry {
@@ -40,6 +41,15 @@ export function AuditLog() {
   const [group, setGroup] = useState('');
   const [offset, setOffset] = useState(0);
   const { data, error, reload } = useLoad<{ entries: Entry[] }>(`/data/audit?offset=${offset}&action=${group && `${group}.`}`);
+  // Names instead of ids. There is one account, so any actor that is neither a token nor the system is its user.
+  const auth = useLoad<{ user: { email: string } | null }>('/auth/state');
+  const tokens = useLoad<{ tokens: { id: string; label: string }[] }>('/tokens');
+  const actor = (id: string) => {
+    if (id === 'system') return 'the system';
+    if (!id.startsWith('token:')) return auth.data?.user?.email ?? 'you';
+    const label = tokens.data?.tokens.find((t) => `token:${t.id}` === id)?.label;
+    return label ? `token “${label}”` : 'an ingestion token';
+  };
 
   return (
     <section className="stack" aria-labelledby="audit-heading">
@@ -57,7 +67,7 @@ export function AuditLog() {
             <option value="">All</option>
             {GROUPS.map((g) => (
               <option key={g} value={g}>
-                {g}
+                {readable(g)}
               </option>
             ))}
           </select>
@@ -73,17 +83,18 @@ export function AuditLog() {
         <ul className="plain-list">
           {data.entries.map((entry) => (
             <li key={entry.id} className="card wrap">
-              <strong>{entry.action}</strong>
+              <strong>{readable(entry.action)}</strong>
               <div className="muted">
-                {[
-                  formatTime(entry.at),
-                  `by ${entry.actor}`,
-                  entry.entity_type && `${entry.entity_type} ${entry.entity_id ?? ''}`,
-                  entry.detail_json !== '{}' && entry.detail_json,
-                ]
-                  .filter(Boolean)
-                  .join(' · ')}
+                {[formatTime(entry.at), `by ${actor(entry.actor)}`, entry.entity_type && readable(entry.entity_type)].filter(Boolean).join(' · ')}
               </div>
+              <details>
+                <summary>Details</summary>
+                <pre className="code">
+                  {[`actor ${entry.actor}`, entry.entity_id && `id ${entry.entity_id}`, entry.detail_json !== '{}' && entry.detail_json]
+                    .filter(Boolean)
+                    .join('\n')}
+                </pre>
+              </details>
             </li>
           ))}
         </ul>

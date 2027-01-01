@@ -1,6 +1,6 @@
 import type { Db } from './db.js';
 
-export type SearchKind = 'session' | 'message' | 'item' | 'prompt' | 'snippet';
+type SearchKind = 'session' | 'message' | 'item' | 'prompt' | 'snippet';
 
 /** Adds a document that is not indexed yet. */
 export function insertDoc(db: Db, kind: SearchKind, refId: string, title: string, body: string): void {

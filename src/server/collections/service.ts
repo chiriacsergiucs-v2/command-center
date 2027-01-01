@@ -261,7 +261,7 @@ export function recomputeDedupeKeys(db: Db, collection: Collection): void {
   }
 }
 
-function bigrams(s: string): Set<string> {
+export function bigrams(s: string): Set<string> {
   const out = new Set<string>();
   for (let i = 0; i < s.length - 1; i++) out.add(s.slice(i, i + 2));
   return out;
@@ -427,7 +427,7 @@ function combine(collection: Collection, base: Data, incoming: Data, overwrite: 
   return out;
 }
 
-export function survivor(db: Db, itemId: string): ItemRow {
+function survivor(db: Db, itemId: string): ItemRow {
   let row = itemRow(db, itemId);
   const seen = new Set<string>();
   while (row.merged_into_id && !seen.has(row.id)) {

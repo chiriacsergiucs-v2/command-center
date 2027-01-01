@@ -174,7 +174,7 @@ export function Tokens() {
           Source name (optional)
           <input name="sourceLabel" maxLength={200} />
         </label>
-        <label>
+        <label className="check">
           <input type="checkbox" name="items" /> Allow writing items
         </label>
         <button type="submit" disabled={busy}>

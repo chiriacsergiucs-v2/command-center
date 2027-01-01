@@ -1,7 +1,8 @@
-import { type FormEvent, useCallback, useEffect, useState } from 'react';
+import { type FormEvent, useCallback, useEffect, useId, useState } from 'react';
 import { NavLink, Route, Routes, useLocation } from 'react-router-dom';
 import { ApiError, api, setCsrfToken } from './api';
 import { pages } from './pages';
+import { NotFound } from './ui';
 
 interface AuthState {
   needsSetup: boolean;
@@ -11,14 +12,22 @@ interface AuthState {
 
 function SignIn({ setup, onDone }: { setup: boolean; onDone: () => void }) {
   const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const errorId = useId();
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy) return;
+    // Cleared first, so that the same failure a second time is announced again.
+    setError('');
+    setBusy(true);
     const form = new FormData(event.currentTarget);
     try {
       await api(setup ? '/auth/setup' : '/auth/login', 'POST', { email: form.get('email'), password: form.get('password') });
       onDone();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Sign in failed');
+    } finally {
+      setBusy(false);
     }
   }
   return (
@@ -30,14 +39,24 @@ function SignIn({ setup, onDone }: { setup: boolean; onDone: () => void }) {
       </label>
       <label>
         Password
-        <input name="password" type="password" required minLength={10} autoComplete={setup ? 'new-password' : 'current-password'} />
+        <input
+          name="password"
+          type="password"
+          required
+          minLength={10}
+          autoComplete={setup ? 'new-password' : 'current-password'}
+          aria-describedby={error ? errorId : undefined}
+        />
       </label>
       {error && (
-        <p className="error" role="alert">
+        <p id={errorId} className="error" role="alert">
           {error}
         </p>
       )}
-      <button type="submit">{setup ? 'Create account' : 'Sign in'}</button>
+      {/* aria-disabled rather than disabled, which would drop keyboard focus. */}
+      <button type="submit" aria-disabled={busy}>
+        {busy ? (setup ? 'Creating account…' : 'Signing in…') : setup ? 'Create account' : 'Sign in'}
+      </button>
     </form>
   );
 }
@@ -69,6 +88,14 @@ export function App() {
     document.title = page ? `${page.label} · Command Center` : 'Command Center';
   }, [pathname]);
   useEffect(refresh, [refresh]);
+  // On a phone the navigation scrolls sideways: bring the current page's link into view.
+  const signedIn = Boolean(auth?.user);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: pathname is not read; the active link changes with it
+  useEffect(() => {
+    const active = signedIn ? document.querySelector<HTMLElement>('nav[aria-label="Main"] a.active') : null;
+    const bar = active?.parentElement;
+    if (active && bar) bar.scrollLeft = active.offsetLeft - (bar.clientWidth - active.offsetWidth) / 2;
+  }, [pathname, signedIn]);
 
   const failure = error && (
     <p className="error loading" role="alert">
@@ -102,7 +129,7 @@ export function App() {
           {pages.map((page) => (
             <Route key={page.path} path={page.route ?? page.path} element={<page.component />} />
           ))}
-          <Route path="*" element={<p>Page not found.</p>} />
+          <Route path="*" element={<NotFound />} />
         </Routes>
       </main>
     </div>

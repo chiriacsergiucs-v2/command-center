@@ -2,6 +2,7 @@ import { type ChangeEvent, type DragEvent, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { type ParsedSessionExport, sessionExportSchema } from '../../../shared/session-export';
 import { api } from '../../api';
+import { plural } from '../../format';
 import { ErrorNotice, errorText } from './shared';
 
 interface Entry {
@@ -57,7 +58,11 @@ export function SessionImport() {
       let result: Entry['result'];
       try {
         const body = await api<{ session_id: string; outcome: 'created' | 'noop'; message_count: number }>('/import', 'POST', entry.raw);
-        result = { ok: true, sessionId: body.session_id, text: body.outcome === 'noop' ? 'Already up to date' : `Imported ${body.message_count} messages` };
+        result = {
+          ok: true,
+          sessionId: body.session_id,
+          text: body.outcome === 'noop' ? 'Already up to date' : `Imported ${plural(body.message_count, 'message')}`,
+        };
       } catch (e) {
         result = { ok: false, text: errorText(e) };
       }
@@ -106,7 +111,7 @@ export function SessionImport() {
                 <strong>{entry.data ? (entry.data.session.title ?? entry.data.session.external_id) : entry.name}</strong>
                 {entry.data && (
                   <div className="muted">
-                    {entry.name} · {entry.data.source.id} · revision {entry.data.session.revision} · {entry.data.messages.length} messages
+                    {entry.name} · {entry.data.source.id} · revision {entry.data.session.revision} · {plural(entry.data.messages.length, 'message')}
                   </div>
                 )}
                 {entry.problem && <div className="error">{entry.problem}</div>}

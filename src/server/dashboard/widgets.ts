@@ -1,4 +1,4 @@
-import { monthlyLimitUsd } from '../anthropic/store.js';
+import { monthlyLimitUsd, monthStart } from '../anthropic/store.js';
 import type { Db } from '../db.js';
 
 export const widgetKinds = [
@@ -35,7 +35,7 @@ export interface Entry {
   notificationId?: string;
 }
 
-export interface WidgetData {
+interface WidgetData {
   entries: Entry[];
   fullHref: string;
   empty: string;
@@ -268,12 +268,11 @@ export function widgetData(db: Db, userId: string, kind: WidgetKind, config: Wid
       };
     }
     case 'api_usage': {
-      const month = `${new Date().toISOString().slice(0, 7)}-01`;
       const sum = db
         .prepare(
           'SELECT COALESCE(SUM(cost_usd_micros),0) AS cost, COALESCE(SUM(input_tokens),0) AS input, COALESCE(SUM(output_tokens),0) AS output FROM api_usage WHERE at >= ?',
         )
-        .get(month) as { cost: number; input: number; output: number };
+        .get(monthStart()) as { cost: number; input: number; output: number };
       const cap = monthlyLimitUsd(db);
       const list = db
         .prepare(

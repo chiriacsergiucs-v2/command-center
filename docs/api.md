@@ -3,15 +3,13 @@
 The token-authenticated endpoints (`/api/v1/...`: ingestion, publishing, item writing) are in
 [openapi.yaml](openapi.yaml). Everything here is used by the web app. Request schemas live in `src/shared/*.ts` and next to each route.
 
-> Dashboard (`src/server/dashboard`) and insights (`src/server/insights`) routes are not listed here.
-
 ## Conventions
 
 - JSON in and out; bodies are limited to 10 MB.
 - Auth is the `cc_session` cookie (HttpOnly, SameSite=Lax, 14 days). Except `/healthz`,
   `/api/auth/state`, `/setup`, `/login` and the token routes (`/api/v1/...`, bearer token), every endpoint below requires it.
 - Signed-in non-GET requests must send `x-csrf-token` (returned by setup, login and `state`).
-- Errors: `{ "error": string, "details"?: ... }` with 400, 401, 403, 404, 409, 413, 422, 429, 500 or 502 (Anthropic API unreachable or failing).
+- Errors: `{ "error": string, "details"?: ... }` with 400, 401, 403, 404, 409, 413, 415, 422, 429, 500 or 502 (Anthropic API unreachable or failing).
 
 ```sh
 curl -c jar -H 'content-type: application/json' \
@@ -27,11 +25,13 @@ curl -b jar -H 'x-csrf-token: <csrfToken>' -H 'content-type: application/json' \
 |---|---|
 | `GET /healthz` | `{ok:true}` |
 | `GET /api/auth/state` | `{needsSetup, user, csrfToken}` |
-| `POST /api/auth/setup` | `{email, password}` (10-200 chars); only while no user exists |
-| `POST /api/auth/login` | `{email, password}`; 10 per 15 min per address (also setup, separately) |
+| `POST /api/auth/setup` | `{email, password}` (10-200 chars); only while no user exists; 415 unless `content-type: application/json` |
+| `POST /api/auth/login` | `{email, password}`; 10 per 15 min per address (also setup, separately); 415 unless `content-type: application/json` |
 | `POST /api/auth/logout` | |
-| `POST /api/auth/password` | `{currentPassword, newPassword}`; signs out other sessions |
+| `POST /api/auth/password` | `{currentPassword, newPassword}`; signs out other sessions; 10 per 15 min per address |
 | `PUT /api/auth/timezone` | `{timezone}` (IANA name) |
+
+"Per address" is the connecting address; with `TRUST_PROXY=1`, the last `X-Forwarded-For` entry.
 
 ## Sessions, tokens, import, jobs
 
@@ -85,11 +85,19 @@ minute per token.
 | `PATCH /api/rules/:id/enabled` | `{enabled}` |
 | `GET /api/rules/:id/versions` · `/runs` | runs: last 200 |
 | `GET /api/notifications?unread=true&limit=` · `POST /api/notifications/:id/read` | list and mark read |
-| `POST /api/rules/preview` | `{rule, sessionId}`; dry evaluation of an unsaved rule |
+| `POST /api/rules/preview` | `{rule, sessionId}`; dry evaluation of an unsaved rule; 422 if the model answer is unusable; 30 per minute, shared with the next row |
 | `POST /api/rules/:id/preview` | `{sessionId}` |
 | `POST /api/rules/:id/reprocess` | `{filter?, dryRun?}`; filter: `sessionIds, source, project, repo, tag, status, from, to` |
 
+Regex conditions and extraction read up to 10 MB of text, with a time limit per pattern; a slow pattern on a very long
+session can time out.
+
 `aiAvailable` is `true` once an API key is saved.
+
+A model step reads at most 400000 characters: longer input keeps its start and end around a
+`[truncated N characters]` line. The run result then has `truncatedCharacters` (a postprocessing run
+says it in `error`). An `aggregate` action takes whole sessions up to that size (of a session with more
+than 40 messages, the first and last 20) and records only those; `omittedSessions` counts the rest.
 
 ## Collections and items
 
@@ -148,6 +156,8 @@ Editor actions, `POST /api/prompts/:id/edit/<action>`; all take `{version, start
 | `GET` · `POST /api/preprocessing/pipelines`, `GET` · `PUT` · `DELETE .../:id` | `{name, enabled?, isDefault?, steps}`; the default cannot be deleted |
 | `POST /api/preprocessing/run` | `text` or `promptId`; also `version?, variables?, pipelineId?, projectRules?`; AI steps are skipped without an API key |
 
+Editor actions that ask the model and preprocessing runs allow 30 calls per minute each.
+
 ## Anthropic settings
 
 | Endpoint | Notes |
@@ -187,7 +197,7 @@ minute per user.
 | Endpoint | Notes |
 |---|---|
 | `POST /api/executions` | `{promptId?, version?, text?, variables?, pipelineId?, system?, model?, maxTokens?, effort?, thinking?, temperature?, parentExecutionId?}`; `promptId` or `text`; `text` replaces the prompt's text; omitted `pipelineId` is the default preprocessing pipeline, `null` none |
-| `GET /api/executions?status=&promptId=&limit=&offset=` | history |
+| `GET /api/executions?status=&promptId=&limit=&offset=` | history; `originalInput` is cut to 200 characters, `processedInput` and `output` are left out |
 | `GET /api/executions/:id` | `{execution, messages, transformLog, children}` |
 | `POST /api/executions/:id/messages` | `{content}`; another turn; 409 while running |
 | `POST /api/executions/:id/cancel` | `{cancelled}`; partial output is kept |
@@ -212,13 +222,32 @@ Step kinds: `evaluate {criteria}`, `extract {target: entities|decisions|question
 A prompt run by a rule or a pipeline cannot run again in the same chain of automated runs, and a
 chain stops at depth 3; refused runs are recorded as failed. Such prompts may use the variables
 `{{conversation}}`, `{{last_response}}`, `{{session_title}}` (delimited as data) and `{{session_ref}}`.
+Each delimited value holds at most 100000 characters: a longer one loses its middle, marked
+`[truncated N characters]`.
+
+## Dashboard and insights
+
+| Endpoint | Notes |
+|---|---|
+| `GET /api/dashboard` | `{widgets}` with their data |
+| `PUT` · `DELETE /api/dashboard/layout` | `PUT {widgets}` (max 40); `DELETE` restores the default |
+| `GET /api/insights/entities` · `/entities/:id` | |
+| `POST /api/insights/entities/:id/merge` | `{loserId}` |
+| `GET /api/insights/trends?bucket=&of=` | `bucket`: `day, week, month` (default); `of`: `entities` (default), `topics` |
+| `GET /api/insights/contradictions` · `/repeated` · `/unresolved` · `/records` · `/decisions` · `/gaps` | |
+| `PATCH /api/insights/records/:id` | `{status: open\|resolved\|dismissed}` |
+| `PATCH /api/insights/decisions/:id` | `{status: open\|decided\|reversed}` |
+| `GET /api/insights/query?q=` | stored claims and sources; never calls the model |
+| `POST /api/insights/query` | `{question}`; may call the model; 30 model calls per minute |
 
 ## Data
 
 | Endpoint | Notes |
 |---|---|
-| `GET /api/data/export` | JSON of all data except password, token and session secrets and encrypted settings |
+| `GET /api/data/export` | JSON of all data except password, token and session secrets, the API key hash and encrypted settings |
 | `GET` · `POST /api/data/backups` | list, create |
 | `POST /api/data/backups/:name` | `{password}`; download (a full database, including password hash) |
 | `POST /api/data/delete-all` | `{confirm:"DELETE", password}`; deletes everything, including the account, backups and database copies; only the audit log remains |
 | `GET /api/data/audit?action=&offset=` | 100 per page; `action` is a prefix |
+
+Backup download and delete-all share 10 password tries per 15 min; a wrong one is audited.

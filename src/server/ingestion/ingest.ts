@@ -23,7 +23,7 @@ export interface IngestActor {
   onApplied?: (sessionId: string, revision: number) => void;
 }
 
-export interface IngestResult {
+interface IngestResult {
   status: 200 | 201 | 409;
   body: {
     session_id?: string;

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { RuleDefinition } from '../../../shared/rules';
 import { api } from '../../api';
+import { ErrorText } from '../../ui';
 import { AiNotice, ErrorNote, errorText, Loadable, useLoad } from '../collections/util';
 import { needsAi } from './model';
 
@@ -57,9 +58,9 @@ export function ListPage() {
                     <Link to={`/rules/${r.id}`}>{r.name}</Link>
                     {needsAi(r) && <span className="badge warn">{aiAvailable ? 'AI' : 'AI unavailable'}</span>}
                     <small>
-                      Scope: {r.scope} · v{r.version} ·{' '}
-                      {r.lastRun ? `Last run: ${r.lastRun.status}${r.lastRun.error ? ` (${r.lastRun.error})` : ''}` : 'Never run'}
+                      Scope: {r.scope} · v{r.version} · {r.lastRun ? `Last run: ${r.lastRun.status}` : 'Never run'}
                     </small>
+                    {r.lastRun?.error && <ErrorText text={r.lastRun.error} />}
                   </li>
                 ))}
               </ul>

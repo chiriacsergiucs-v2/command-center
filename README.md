@@ -30,7 +30,8 @@ before anyone else can reach the port.
 
 Development: `pnpm dev` (API, reloads) and `pnpm dev:web` (Vite, proxies `/api` to port 3000).
 Before a pull request: `pnpm check` (lint, type check, build, and only the tests the change since `origin/main` affects,
-`pnpm test:changed`). Every test: `pnpm test`. Browser tests: `pnpm e2e` (after `pnpm build`; needs a globally installed Playwright with Chromium). The repository has no CI.
+`pnpm test:changed`). Every test: `pnpm test`. Browser tests: `pnpm e2e` (builds first;
+`E2E_SKIP_BUILD=1` skips that; needs a globally installed Playwright with Chromium). The repository has no CI.
 
 ## Deploy with Docker
 
@@ -55,7 +56,10 @@ A proxy running in its own container cannot reach the host's loopback: add it to
 network, forward to `app:3000`, and remove the `ports` entry.
 
 Behind a proxy, the login rate limit (10 per 15 minutes) is counted per connecting address, so all
-users share the proxy's bucket.
+clients share the proxy's bucket, and anyone's failed logins can lock you out. Set `TRUST_PROXY: '1'`
+to count by the last `X-Forwarded-For` entry instead (Caddy adds it by itself; nginx needs
+`proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`). Set it only when every request comes
+through that proxy: otherwise the sender chooses the address and escapes the limit.
 
 ## Backup and restore
 
@@ -91,6 +95,7 @@ From `src/server/config.ts` and `src/server/anthropic`:
 | `HOST` | `127.0.0.1` (image: `0.0.0.0`) | listen address |
 | `PORT` | `3000` | HTTP port |
 | `SECURE_COOKIES` | off | `1` marks the session cookie `Secure` |
+| `TRUST_PROXY` | off | `1` takes the client address from the last `X-Forwarded-For` entry; only behind a reverse proxy |
 | `MIGRATIONS_DIR` | `migrations` | SQL migration files |
 | `WEB_DIR` | `dist/web` | built web app |
 | `APP_MASTER_KEY_FILE` | | file holding the master key that encrypts the stored API key |

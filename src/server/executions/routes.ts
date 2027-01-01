@@ -65,14 +65,22 @@ export function executionModules(db: Db, ai: AiProvider): Module[] {
         offset: z.coerce.number().int().min(0).default(0),
       })
       .parse(c.req.query());
+    // A page of full texts can be many megabytes: a list shows the start of the input only.
     const rows = db
       .prepare(
-        `SELECT e.*, p.title AS prompt_title FROM executions e LEFT JOIN prompts p ON p.id = e.prompt_id
+        `SELECT e.id, e.prompt_id, e.prompt_version, e.parent_execution_id, e.pipeline_id, e.model, e.params_json,
+         substr(e.original_input, 1, 200) AS original_input, e.status, e.stop_reason, e.refusal_category,
+         e.input_tokens, e.output_tokens, e.cache_read_tokens, e.cache_write_tokens, e.cost_usd_micros, e.session_id,
+         e.started_at, e.finished_at, p.title AS prompt_title FROM executions e LEFT JOIN prompts p ON p.id = e.prompt_id
        WHERE (@status IS NULL OR e.status = @status) AND (@promptId IS NULL OR e.prompt_id = @promptId)
        ORDER BY e.started_at DESC, e.id DESC LIMIT @limit OFFSET @offset`,
       )
       .all({ ...query, status: query.status ?? null, promptId: query.promptId ?? null }) as (ExecutionRow & { prompt_title: string | null })[];
-    return c.json({ executions: rows.map((r) => ({ ...toExecution(r), promptTitle: r.prompt_title })) });
+    const executions = rows.map((r) => {
+      const { processedInput, output, ...execution } = toExecution(r);
+      return { ...execution, promptTitle: r.prompt_title };
+    });
+    return c.json({ executions });
   });
 
   app.post('/', async (c) => {

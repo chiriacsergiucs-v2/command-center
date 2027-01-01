@@ -32,6 +32,13 @@ function isTimeZone(value: string): boolean {
   }
 }
 
+/** Another site can post plain text without asking first, but not JSON: required where there is no CSRF token yet. */
+const requireJson: MiddlewareHandler = async (c, next) => {
+  if (c.req.header('content-type')?.split(';')[0]?.trim().toLowerCase() !== 'application/json')
+    throw new AppError(415, 'Content-Type must be application/json');
+  await next();
+};
+
 interface SessionRow {
   id: string;
   user_id: string;
@@ -91,7 +98,7 @@ export function authRoutes(db: Db, onFirstUser: (userId: string) => void) {
     return c.json({ needsSetup: !hasUser(), user, csrfToken: session?.csrf_token ?? null });
   });
 
-  app.post('/setup', async (c) => {
+  app.post('/setup', requireJson, async (c) => {
     limit(`setup:${client(c)}`);
     const body = credentials.parse(await c.req.json());
     const hash = await argon2.hash(body.password, { type: argon2.argon2id });
@@ -105,7 +112,7 @@ export function authRoutes(db: Db, onFirstUser: (userId: string) => void) {
     return c.json({ csrfToken: startSession(db, c, id) }, 201);
   });
 
-  app.post('/login', async (c) => {
+  app.post('/login', requireJson, async (c) => {
     limit(`login:${client(c)}`);
     const body = credentials.parse(await c.req.json());
     const user = db.prepare('SELECT id, password_hash FROM users WHERE email = ?').get(body.email) as { id: string; password_hash: string } | undefined;

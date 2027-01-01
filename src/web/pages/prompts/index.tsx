@@ -1,5 +1,6 @@
 import { Route, Routes } from 'react-router-dom';
 import type { Page } from '../../pages';
+import { NotFound } from '../../ui';
 import { Editor } from './editor';
 import { Library } from './library';
 import { PreprocessingPage } from './preprocessing';
@@ -10,7 +11,7 @@ function Prompts() {
     <Routes>
       <Route index element={<Library />} />
       <Route path=":id" element={<Editor />} />
-      <Route path="*" element={<p>Page not found.</p>} />
+      <Route path="*" element={<NotFound />} />
     </Routes>
   );
 }

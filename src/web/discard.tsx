@@ -10,6 +10,14 @@ export function useUnloadWarning(dirty: boolean) {
   }, [dirty]);
 }
 
+/** The unload warning for a form that stays open after saving. Call the returned function once the shown value is saved. */
+export function useUnsavedWarning(value: unknown) {
+  const now = JSON.stringify(value);
+  const [saved, setSaved] = useState(now);
+  useUnloadWarning(now !== saved);
+  return () => setSaved(now);
+}
+
 /** Asks before an action that would drop unsaved edits. Render `prompt` near the control that triggers it. */
 export function useDiscardGuard(dirty: boolean) {
   useUnloadWarning(dirty);
