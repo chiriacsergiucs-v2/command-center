@@ -87,7 +87,7 @@
     },
     ".claude/hooks/stop-check.mjs": {
       "pack": "core",
-      "sha256": "4ac41e737d7898f3bfa917d27d2fc3769ebce8d04902d4b552240ce475f7b7aa",
+      "sha256": "ca828bd45b2b9d5ea983dea7e7dea30870c902f63d0f5b17dae6a89d25353752",
       "src": "skeleton/core/hooks/stop-check.mjs"
     },
     ".claude/skeleton/CLAUDE.core.md": {
