@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import type { Collection } from '../../../shared/collections';
 import { type RuleDefinition, ruleSchema } from '../../../shared/rules';
 import { ApiError, api } from '../../api';
 import { useKeepFocus, useUnloadWarning } from '../../discard';
-import { AiNotice, ConfirmButton, ErrorNote, errorText, send, useLoad } from '../collections/util';
+import { AiNotice, ConfirmButton, ErrorNote, errorText, useLoad } from '../collections/util';
+import { Skeleton } from '../sessions/shared';
 import { type ActionDraft, ActionsEditor, type Choices } from './ActionsEditor';
 import { ConditionNode } from './ConditionBuilder';
 import { RuleHistory } from './History';
@@ -27,25 +28,37 @@ export function EditorPage() {
   const summaries = useLoad<{ collections: { id: string }[] }>('/collections');
   const [collections, setCollections] = useState<Collection[] | null>(null);
   const [error, setError] = useState('');
-  const [requested, setRequested] = useState<unknown>(null);
-  if (summaries.data && requested !== summaries.data) {
-    setRequested(summaries.data);
-    void Promise.all(summaries.data.collections.map((c) => api<Collection>(`/collections/${c.id}`))).then(setCollections, (e) => setError(errorText(e)));
-  }
+  useEffect(() => {
+    if (!summaries.data) return;
+    let live = true;
+    Promise.all(summaries.data.collections.map((c) => api<Collection>(`/collections/${c.id}`))).then(
+      (all) => live && setCollections(all),
+      (e: unknown) => live && setError(errorText(e)),
+    );
+    return () => {
+      live = false;
+    };
+  }, [summaries.data]);
   const failed = rule.error || rules.error || summaries.error || error;
   if (failed)
     return (
-      <ErrorNote
-        error={failed}
-        onRetry={() => {
-          setError('');
-          rule.reload();
-          rules.reload();
-          summaries.reload();
-        }}
-      />
+      <>
+        <p>
+          <Link to="/rules">← Rules</Link>
+        </p>
+        <h1>Rule not available</h1>
+        <ErrorNote
+          error={failed}
+          onRetry={() => {
+            setError('');
+            rule.reload();
+            rules.reload();
+            summaries.reload();
+          }}
+        />
+      </>
     );
-  if ((id && !rule.data) || !rules.data || !collections || (!prompts.data && !prompts.error)) return <p className="loading">Loading…</p>;
+  if ((id && !rule.data) || !rules.data || !collections || (!prompts.data && !prompts.error)) return <Skeleton />;
   const choices: Choices = { collections, rules: rules.data.rules.filter((r) => r.id !== id), prompts: prompts.data?.prompts ?? [] };
   return <Editor key={id ?? 'new'} rule={id ? rule.data! : null} choices={choices} aiAvailable={rules.data.aiAvailable} />;
 }
@@ -122,12 +135,12 @@ function Editor({ rule, choices, aiAvailable }: { rule: Rule | null; choices: Ch
     setNotice('');
     try {
       if (!rule) {
-        const created = await send<Rule>('/rules', 'POST', definition);
+        const created = await api<Rule>('/rules', 'POST', definition);
         void navigate(`/rules/${created.id}`, { replace: true });
         return;
       }
       const current = overwrite ? (await api<Rule>(`/rules/${rule.id}`)).version : version;
-      const saved = await send<Rule>(`/rules/${rule.id}`, 'PUT', { ...definition, version: current });
+      const saved = await api<Rule>(`/rules/${rule.id}`, 'PUT', { ...definition, version: current });
       setVersion(saved.version);
       setDirty(false);
       setConflict(false);

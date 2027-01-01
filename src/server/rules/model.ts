@@ -1,16 +1,21 @@
 import { AiBlocked, type AiProvider, AiRefused, type AiRequest } from '../ai.js';
 import { CallFailed } from '../anthropic/client.js';
+import { clipMiddle } from '../clip.js';
 import { Deferred, PermanentError } from '../jobs.js';
 
 export const WAITING = 'waiting for API key';
-const MAX_DATA = 400_000;
+export const LOOP_REFUSED = 'recursion guard: loop or depth limit reached';
+export const SUPERSEDED = 'superseded by a newer session revision';
+export const MAX_DATA = 400_000;
 
 /** Raised when a model call cannot be made; the run is recorded as skipped and can be reprocessed. */
 export class Skip extends Error {}
 
 /** Model JSON is validated before use; one retry carries the validation error (E9). */
 export async function askJson<T>(ai: AiProvider, request: AiRequest, jsonSchema: Record<string, unknown>, parse: (raw: unknown) => T): Promise<T> {
-  let data = request.data.slice(0, MAX_DATA);
+  const fitted = clipMiddle(request.data, MAX_DATA);
+  if (fitted.omitted) request.onTruncate?.(fitted.omitted);
+  let data = fitted.text;
   for (let attempt = 1; ; attempt++) {
     if (!ai.available()) throw new Skip(WAITING);
     try {

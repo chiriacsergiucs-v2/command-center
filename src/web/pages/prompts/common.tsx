@@ -1,10 +1,12 @@
 import { closestCenter, DndContext, type DragEndEvent, KeyboardSensor, PointerSensor, useSensor, useSensors } from '@dnd-kit/core';
-import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
+import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { type ReactNode, useCallback, useEffect, useState } from 'react';
 import type { DiffPart } from '../../../shared/prompts.js';
 import { ApiError, api } from '../../api';
 import { useReturnFocus } from '../../discard';
+import { lifted, sortAnnouncements } from '../../dnd';
+import { move, useMounted } from '../collections/util';
 import './prompts.css';
 
 export const message = (e: unknown) => (e instanceof Error ? e.message : 'Request failed');
@@ -96,9 +98,14 @@ export function StaleNote({ promptId, busy, onSave }: { promptId: string; busy: 
 }
 
 export function KeyRequired() {
+  const mounted = useMounted();
   return (
     <p className="ps-notice" role="status">
-      <strong>API key required.</strong> AI actions need an Anthropic API key. Add one in Settings; everything else works without it.
+      {mounted && (
+        <>
+          <strong>API key required.</strong> AI actions need an Anthropic API key. Add one in Settings; everything else works without it.
+        </>
+      )}
     </p>
   );
 }
@@ -110,7 +117,13 @@ export function Confirm({
   confirmLabel = 'Confirm',
   onConfirm,
   disabled,
+  name,
+  describedBy,
 }: {
+  /** Accessible name, when the visible label alone does not say what it acts on. */
+  name?: string;
+  /** Id of the text saying what it acts on, where the name must stay the visible one. */
+  describedBy?: string;
   children: ReactNode;
   question: string;
   confirmLabel?: string;
@@ -121,7 +134,7 @@ export function Confirm({
   const trigger = useReturnFocus();
   if (!open)
     return (
-      <button type="button" ref={trigger.ref} disabled={disabled} onClick={() => setOpen(true)}>
+      <button type="button" ref={trigger.ref} aria-label={name} aria-describedby={describedBy} disabled={disabled} onClick={() => setOpen(true)}>
         {children}
       </button>
     );
@@ -132,8 +145,6 @@ export function Confirm({
       <button
         type="button"
         className="danger"
-        // biome-ignore lint/a11y/noAutofocus: focus moves to the confirmation the user just asked for
-        autoFocus
         onClick={() => {
           setOpen(false);
           onConfirm();
@@ -144,6 +155,8 @@ export function Confirm({
       </button>
       <button
         type="button"
+        // biome-ignore lint/a11y/noAutofocus: focus moves to the confirmation, on the choice that changes nothing
+        autoFocus
         onClick={() => {
           setOpen(false);
           trigger.returnFocus();
@@ -167,20 +180,32 @@ export function DiffView({ parts, side }: { parts: DiffPart[]; side?: 'before' |
   );
 }
 
-function SortableRow({ id, name, children }: { id: string; name: string; children: ReactNode }) {
+function SortableRow({ id, name, onUp, onDown, children }: { id: string; name: string; onUp?: () => void; onDown?: () => void; children: ReactNode }) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id });
   return (
-    <li ref={setNodeRef} className="card ps-row" style={{ transform: CSS.Translate.toString(transform), transition, opacity: isDragging ? 0.6 : 1 }}>
-      <button
-        type="button"
-        className="ps-handle"
-        ref={setActivatorNodeRef}
-        {...attributes}
-        {...listeners}
-        aria-label={`Reorder ${name}. Press space, then arrow keys.`}
-      >
-        ⠿
-      </button>
+    <li
+      ref={setNodeRef}
+      className="card ps-row"
+      style={{ transform: CSS.Translate.toString(transform), transition, opacity: isDragging ? 0.6 : 1, ...lifted(isDragging) }}
+    >
+      <span className="ps-order">
+        <button
+          type="button"
+          className="ps-handle"
+          ref={setActivatorNodeRef}
+          {...attributes}
+          {...listeners}
+          aria-label={`Reorder ${name}. Press space, then arrow keys.`}
+        >
+          ⠿
+        </button>
+        <button type="button" aria-label={`Move ${name} up`} disabled={!onUp} onClick={onUp}>
+          ↑
+        </button>
+        <button type="button" aria-label={`Move ${name} down`} disabled={!onDown} onClick={onDown}>
+          ↓
+        </button>
+      </span>
       <div className="ps-grow">{children}</div>
     </li>
   );
@@ -199,20 +224,40 @@ export function SortableList<T extends { id: string }>({
 }) {
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates, scrollBehavior: 'auto' }),
   );
   const end = ({ active, over }: DragEndEvent) => {
     if (!over || active.id === over.id) return;
     const from = items.findIndex((i) => i.id === active.id);
     const to = items.findIndex((i) => i.id === over.id);
-    if (from >= 0 && to >= 0) onReorder(arrayMove(items, from, to));
+    if (from >= 0 && to >= 0) onReorder(move(items, from, to));
   };
   return (
-    <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={end}>
+    <DndContext
+      sensors={sensors}
+      collisionDetection={closestCenter}
+      onDragEnd={end}
+      accessibility={{
+        announcements: sortAnnouncements(
+          items.map((i) => i.id),
+          (id) => {
+            const index = items.findIndex((i) => i.id === id);
+            const item = items[index];
+            return item ? name(item, index) : 'item';
+          },
+        ),
+      }}
+    >
       <SortableContext items={items.map((i) => i.id)} strategy={verticalListSortingStrategy}>
         <ol className="ps-list">
           {items.map((item, i) => (
-            <SortableRow key={item.id} id={item.id} name={name(item, i)}>
+            <SortableRow
+              key={item.id}
+              id={item.id}
+              name={name(item, i)}
+              onUp={i > 0 ? () => onReorder(move(items, i, i - 1)) : undefined}
+              onDown={i < items.length - 1 ? () => onReorder(move(items, i, i + 1)) : undefined}
+            >
               {render(item, i)}
             </SortableRow>
           ))}

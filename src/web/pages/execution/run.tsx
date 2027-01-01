@@ -1,5 +1,6 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { dollars } from '../../format';
 import { ErrorNote, KeyRequired, useLoad, when } from '../prompts/common';
 import type { Detail, Prompt } from '../prompts/types';
 import { type Execution, LiveOutput, usd, useTurn } from './shared';
@@ -181,8 +182,8 @@ function RunForm({ parent, state, onDone }: { parent: Execution | null; state: A
           </label>
         )}
         <p className="ps-muted">
-          Spent this month: ${state.spentThisMonthUsd.toFixed(2)}
-          {state.monthlyLimitUsd === null ? ' (no limit)' : ` of $${state.monthlyLimitUsd.toFixed(2)}`}
+          Spent this month: {dollars(state.spentThisMonthUsd, 2)}
+          {state.monthlyLimitUsd === null ? ' (no limit)' : ` of ${dollars(state.monthlyLimitUsd, 2)}`}
           {state.tokenCap !== null && ` · cap ${state.tokenCap} tokens per execution`}
         </p>
         <div>
@@ -204,7 +205,12 @@ function RunForm({ parent, state, onDone }: { parent: Execution | null; state: A
 
 function History({ tick }: { tick: number }) {
   const [status, setStatus] = useState('');
-  const list = useLoad<{ executions: Execution[] }>(`/executions?${status ? `status=${status}&` : ''}t=${tick}`);
+  const list = useLoad<{ executions: Execution[] }>(`/executions${status ? `?status=${status}` : ''}`);
+  const { reload } = list;
+  // Reloaded in place after a run, so the table does not blank.
+  useEffect(() => {
+    if (tick) reload();
+  }, [tick, reload]);
   return (
     <section>
       <h2>History</h2>

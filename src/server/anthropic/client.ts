@@ -39,7 +39,7 @@ export interface ModelCall {
   onThinking?: (delta: string) => void;
 }
 
-export interface ModelResult {
+interface ModelResult {
   message: Anthropic.Message;
   text: string;
   usage: Usage;
@@ -73,7 +73,7 @@ export interface Model {
   adaptiveThinking: boolean;
   temperature: boolean;
 }
-export interface ModelList {
+interface ModelList {
   models: Model[];
   source: 'api' | 'price_table';
   fetchedAt: string | null;
@@ -84,7 +84,7 @@ const CACHE_MS = 24 * 3600 * 1000;
 const RETRY_AFTER_FAILURE_MS = 60_000;
 const failures = new WeakMap<Db, { at: number; error: string }>();
 
-export const acceptsTemperature = (model: string): boolean => /^claude-(haiku-4-5|sonnet-4-[56]|opus-4-[156])(?!\d)/.test(model);
+const acceptsTemperature = (model: string): boolean => /^claude-(haiku-4-5|sonnet-4-[56]|opus-4-[156])(?!\d)/.test(model);
 const guessModern = (id: string) => !/(haiku-4|sonnet-4-5|opus-4-1|claude-3)/.test(id);
 const plainModel = (id: string): Model => ({
   id,

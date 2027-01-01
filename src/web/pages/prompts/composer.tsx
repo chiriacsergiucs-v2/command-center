@@ -98,7 +98,7 @@ function SaveGroup({ components, lib }: { components: Component[]; lib: Lib }) {
           setTitle(e.target.value);
           setSaved(false);
         }}
-        placeholder="Group name"
+        placeholder="Group name…"
         aria-label="Group name"
       />
       <button
@@ -243,13 +243,13 @@ export function VariableList({ variables, onChange }: { variables: Variable[]; o
           <code>{v.name}</code>
           <input
             aria-label={`Default of ${v.name}`}
-            placeholder="Default"
+            placeholder="Default…"
             value={v.default ?? ''}
             onChange={(e) => set(i, { default: e.target.value === '' ? undefined : e.target.value })}
           />
           <input
             aria-label={`Description of ${v.name}`}
-            placeholder="Description"
+            placeholder="Description…"
             maxLength={500}
             value={v.description ?? ''}
             onChange={(e) => set(i, { description: e.target.value || undefined })}
@@ -270,6 +270,7 @@ export function VariableList({ variables, onChange }: { variables: Variable[]; o
             add();
           }}
           placeholder="New name"
+          spellCheck={false}
           aria-label="New name"
           aria-invalid={name !== '' && !valid}
           aria-describedby={name !== '' && !valid ? hintId : undefined}

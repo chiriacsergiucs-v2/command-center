@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { type ComposeLibrary, compose } from '../../../shared/compose.js';
 import type { Component, Variable } from '../../../shared/prompts.js';
 import { api } from '../../api';
@@ -13,19 +13,22 @@ export function useLibrary(components: Component[]) {
   const snippets = useLoad<{ snippets: Snippet[] }>('/snippets');
   const groups = useLoad<{ groups: Group[] }>('/component-groups');
   const prompts = useLoad<{ prompts: Prompt[] }>('/prompts');
-  const [templates, setTemplates] = useState<Record<string, Detail | null>>({});
+  const [templates, setTemplates] = useState<Record<string, Detail>>({});
+  const loading = useRef(new Set<string>());
 
   useEffect(() => {
     const wanted = [
       ...templateRefs(components),
-      ...Object.values(templates).flatMap((t) => templateRefs(t?.version.components ?? [])),
+      ...Object.values(templates).flatMap((t) => templateRefs(t.version.components)),
       ...(groups.data?.groups ?? []).flatMap((g) => templateRefs(g.components)),
     ];
     for (const id of new Set(wanted)) {
-      if (id in templates) continue;
+      if (id in templates || loading.current.has(id)) continue;
+      loading.current.add(id);
       api<Detail>(`/prompts/${id}`).then(
         (d) => setTemplates((t) => ({ ...t, [id]: d })),
-        () => setTemplates((t) => ({ ...t, [id]: null })),
+        // A failure is not kept: the next change of the composition asks again.
+        () => loading.current.delete(id),
       );
     }
   }, [components, templates, groups.data]);

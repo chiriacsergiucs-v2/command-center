@@ -12,7 +12,7 @@ const optionalText = (max: number) =>
     .max(max)
     .nullish()
     .transform((v) => v?.trim() || null);
-export const tagSchema = z.string().trim().min(1).max(60);
+const tagSchema = z.string().trim().min(1).max(60);
 export const tagsSchema = z.array(tagSchema).max(50);
 export const sourceSlugSchema = z
   .string()
@@ -20,7 +20,7 @@ export const sourceSlugSchema = z
   .max(100)
   .regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/);
 
-export const exportMessageSchema = z.object({
+const exportMessageSchema = z.object({
   index: z.int().min(0),
   role: z.enum(['user', 'assistant', 'system', 'tool']),
   content: z

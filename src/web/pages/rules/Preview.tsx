@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { Action, RuleDefinition, Trace } from '../../../shared/rules';
-import { AiNotice, ErrorNote, errorText, send, useLoad } from '../collections/util';
+import { api } from '../../api';
+import { AiNotice, ErrorNote, errorText, useLoad } from '../collections/util';
 import { actionLabels } from './ActionsEditor';
 import { describeTarget } from './model';
 
@@ -53,7 +54,7 @@ export function Preview({ build }: { build: () => RuleDefinition | null }) {
     if (!rule) return setError('Fix the problems listed above before previewing.');
     setBusy(true);
     try {
-      setResult({ sessionId, data: await send<Result>('/rules/preview', 'POST', { rule, sessionId }) });
+      setResult({ sessionId, data: await api<Result>('/rules/preview', 'POST', { rule, sessionId }) });
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -92,7 +93,11 @@ export function Preview({ build }: { build: () => RuleDefinition | null }) {
       <button type="button" disabled={!sessionId || busy} onClick={() => void run()}>
         {busy ? 'Running…' : 'Run preview'}
       </button>
-      <div role="status">
+      <p className="visually-hidden" role="status">
+        {result &&
+          `Preview ready: ${result.data.matched === null ? 'undecided' : result.data.matched ? 'matches' : 'does not match'}, ${result.data.plannedActions.length} actions would run.`}
+      </p>
+      <div>
         {result && (
           <div className="stack">
             <p>

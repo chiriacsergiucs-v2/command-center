@@ -23,7 +23,7 @@ const backupDir = () => path.join(config.dataDir, 'backups');
 
 /** Never exported: credentials, derived search tables and internal bookkeeping. */
 const HIDDEN_TABLES = new Set(['sessions_auth', '__migrations']);
-const HIDDEN_COLUMNS = new Set(['password_hash', 'token_hash', 'csrf_token', 'value_encrypted']);
+const HIDDEN_COLUMNS = new Set(['password_hash', 'token_hash', 'csrf_token', 'value_encrypted', 'api_key_hash']);
 /** Never wiped: the audit trail is append-only and migrations describe the schema. */
 const KEPT_TABLES = new Set(['audit_log', '__migrations']);
 
@@ -43,8 +43,14 @@ export function createBackup(db: Db): string {
   // Written under another name first: a partial file must never count as a backup.
   const partial = path.join(backupDir(), `${name}.tmp`);
   fs.rmSync(partial, { force: true });
-  db.prepare('VACUUM INTO ?').run(partial);
-  fs.renameSync(partial, path.join(backupDir(), name));
+  try {
+    db.prepare('VACUUM INTO ?').run(partial);
+    fs.renameSync(partial, path.join(backupDir(), name));
+  } catch (e) {
+    // Every retry has a new name and pruning skips these files: they would pile up.
+    fs.rmSync(partial, { force: true });
+    throw e;
+  }
   for (const old of listBackups().slice(KEEP)) fs.rmSync(path.join(backupDir(), old.name));
   return name;
 }
@@ -62,13 +68,13 @@ export function listBackups(): { name: string; size: number; createdAt: string }
     });
 }
 
-export function removeDatabaseCopies(): void {
+function removeDatabaseCopies(): void {
   if (fs.existsSync(backupDir())) fs.rmSync(backupDir(), { recursive: true, force: true });
   if (!fs.existsSync(config.dataDir)) return;
   for (const file of fs.readdirSync(config.dataDir)) if (COPY_NAME.test(file)) fs.rmSync(path.join(config.dataDir, file), { force: true });
 }
 
-export function exportAll(db: Db): Record<string, unknown> {
+function exportAll(db: Db): Record<string, unknown> {
   const data: Record<string, unknown> = {};
   for (const table of tables(db)) {
     if (HIDDEN_TABLES.has(table)) continue;
@@ -81,7 +87,7 @@ export function exportAll(db: Db): Record<string, unknown> {
   return { schema: 'command-center-export/v1', exportedAt: now(), tables: data };
 }
 
-export function deleteAllData(db: Db, actor: string): void {
+function deleteAllData(db: Db, actor: string): void {
   db.transaction(() => {
     // Also stops an in-flight call from caching an answer afterwards.
     purgeAiCache(db);
@@ -100,7 +106,10 @@ export function dataModules(db: Db): Module[] {
   const confirmPassword = async (userId: string, password: string) => {
     passwordLimit(userId);
     const user = db.prepare('SELECT password_hash FROM users WHERE id = ?').get(userId) as { password_hash: string };
-    if (!(await argon2.verify(user.password_hash, password))) throw new AppError(403, 'Wrong password');
+    if (!(await argon2.verify(user.password_hash, password))) {
+      audit(db, userId, 'auth.password_confirm_failed', 'user', userId);
+      throw new AppError(403, 'Wrong password');
+    }
   };
 
   app.get('/export', (c) => {

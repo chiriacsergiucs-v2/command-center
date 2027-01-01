@@ -21,8 +21,8 @@ import {
   string,
   writeRecords,
 } from '../rules/actions.js';
-import { loadSession, type SessionData } from '../rules/context.js';
-import { askJson, Skip, WAITING } from '../rules/model.js';
+import { loadSession, type SessionData, withRegexBudget } from '../rules/context.js';
+import { askJson, LOOP_REFUSED, Skip, SUPERSEDED, WAITING } from '../rules/model.js';
 
 export const POST_STEP_KINDS = [
   'evaluate',
@@ -36,7 +36,7 @@ export const POST_STEP_KINDS = [
   'trigger_prompt',
   'create_record',
 ] as const;
-export type PostStepKind = (typeof POST_STEP_KINDS)[number];
+type PostStepKind = (typeof POST_STEP_KINDS)[number];
 
 const mode = z.enum(['deterministic', 'ai']).default('deterministic');
 const instructions = z.string().max(4000).optional();
@@ -79,7 +79,7 @@ export const postStepConfigs = {
 export const stepUsesAi = (kind: PostStepKind, config: unknown): boolean =>
   kind === 'evaluate' || kind === 'structured_output' || kind === 'compare_outputs' || (config as { mode?: string }).mode === 'ai';
 
-export interface PostStep {
+interface PostStep {
   id: string;
   kind: PostStepKind;
   config: unknown;
@@ -120,7 +120,7 @@ function queueRun(db: Db, pipelineId: string, session: { id: string; revision: n
         maxAttempts: postSteps(db, pipelineId).some((s) => s.usesAi) ? 5 : 3,
       },
     );
-    if (!jobId) finish(db, runId, 'failed', 'recursion guard: loop or depth limit reached');
+    if (!jobId) finish(db, runId, 'failed', LOOP_REFUSED);
     return runId;
   })();
 }
@@ -327,9 +327,13 @@ async function run(db: Db, ai: AiProvider, job: Job): Promise<void> {
   if (!row || row.status === 'succeeded' || row.status === 'skipped') return;
   const session = loadSession(db, row.session_id);
   if (!session) return finish(db, runId, 'skipped', 'session no longer exists');
-  if (session.revision !== row.session_revision) return finish(db, runId, 'skipped', 'superseded by a newer session revision');
+  if (session.revision !== row.session_revision) return finish(db, runId, 'skipped', SUPERSEDED);
   db.prepare("UPDATE pipeline_runs SET status = 'running', error = NULL, started_at = ? WHERE id = ?").run(now(), runId);
-  const calls = { batchJob: job.id, freshSince, epoch: cacheEpoch(db), sources: [row.session_id] };
+  let truncated = 0;
+  const onTruncate = (omitted: number) => {
+    truncated = Math.max(truncated, omitted);
+  };
+  const calls = { batchJob: job.id, freshSince, epoch: cacheEpoch(db), sources: [row.session_id], onTruncate };
   try {
     let deferred: Deferred | undefined;
     const planned: { apply: Planned; env: ActionEnv }[] = [];
@@ -362,11 +366,14 @@ async function run(db: Db, ai: AiProvider, job: Job): Promise<void> {
       const current = db.prepare('SELECT current_revision AS r FROM sessions WHERE id = ? AND deleted_at IS NULL').get(row.session_id) as
         | { r: number }
         | undefined;
-      if (current?.r !== row.session_revision) return finish(db, runId, 'skipped', 'superseded by a newer session revision');
+      if (current?.r !== row.session_revision) return finish(db, runId, 'skipped', SUPERSEDED);
       const written = new Set<string>();
       for (const { apply, env } of planned) apply({ ...env, job, written, trigger: () => 'not available in pipelines' });
-      if (outcome.refused) reasons.push('recursion guard: loop or depth limit reached');
-      finish(db, runId, outcome.refused ? 'failed' : reasons.length ? 'skipped' : 'succeeded', [...new Set(reasons)].join('; ') || null);
+      if (outcome.refused) reasons.push(LOOP_REFUSED);
+      const status = outcome.refused ? 'failed' : reasons.length ? 'skipped' : 'succeeded';
+      // A note, not a reason: it does not change the status.
+      if (truncated) reasons.push(`model input was truncated by ${truncated} characters`);
+      finish(db, runId, status, [...new Set(reasons)].join('; ') || null);
     })();
   } catch (e) {
     if (e instanceof Deferred) {
@@ -383,4 +390,5 @@ async function run(db: Db, ai: AiProvider, job: Job): Promise<void> {
 export const pipelineHandler =
   (db: Db, ai: AiProvider): JobHandler =>
   (job) =>
-    run(db, ai, job);
+    // One regex time budget for the whole run, as for a rule run: the event loop is blocked meanwhile.
+    withRegexBudget(() => run(db, ai, job));

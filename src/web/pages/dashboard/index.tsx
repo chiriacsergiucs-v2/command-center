@@ -5,8 +5,10 @@ import { type CSSProperties, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../api';
 import { useKeepFocus } from '../../discard';
+import { lifted, sortAnnouncements } from '../../dnd';
+import { dollars, shortError } from '../../format';
 import type { Page } from '../../pages';
-import { AddSelect, ConfirmButton } from '../collections/util';
+import { AddSelect, ConfirmButton, move } from '../collections/util';
 import { ErrorNotice, errorText, formatTime, Skeleton, useLoad } from '../sessions/shared';
 import './dashboard.css';
 
@@ -121,9 +123,9 @@ function Body({ data, act }: { data: Data; act: (path: string, body?: unknown) =
     <>
       {meter && (
         <div className="dash-meter">
-          <div className="dash-figure">${meter.spentUsd.toFixed(2)}</div>
+          <div className="dash-figure">{dollars(meter.spentUsd, 2)}</div>
           <div className="muted">
-            this month{meter.capUsd === null ? ' · no cap set' : ` of $${meter.capUsd.toFixed(2)} cap`} · {meter.inputTokens.toLocaleString()} in /{' '}
+            this month{meter.capUsd === null ? ' · no cap set' : ` of ${dollars(meter.capUsd, 2)} cap`} · {meter.inputTokens.toLocaleString()} in /{' '}
             {meter.outputTokens.toLocaleString()} out tokens
           </div>
           {meter.capUsd !== null && meter.capUsd > 0 && (
@@ -140,7 +142,7 @@ function Body({ data, act }: { data: Data; act: (path: string, body?: unknown) =
             <li key={e.id} className="dash-entry">
               <div className="wrap">
                 <Link to={e.href}>{e.title}</Link>
-                <div className="muted">{[e.detail, e.at && formatTime(e.at)].filter(Boolean).join(' · ')}</div>
+                <div className="muted">{[e.detail && shortError(e.detail).short, e.at && formatTime(e.at)].filter(Boolean).join(' · ')}</div>
               </div>
               {e.review && (
                 <button
@@ -187,9 +189,15 @@ interface CardProps {
 }
 
 function Card({ widget, index, count, editing, collections, act, change, move, remove }: CardProps) {
-  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition } = useSortable({ id: widget.id });
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: widget.id });
   const name = titles[widget.kind];
-  const style = { '--w': widget.w, '--h': widget.h, transform: CSS.Translate.toString(transform), transition } as CSSProperties;
+  const style = {
+    '--w': widget.w,
+    '--h': widget.h,
+    transform: CSS.Translate.toString(transform),
+    transition,
+    ...lifted(isDragging),
+  } as CSSProperties;
   const wider = WIDTHS.find((w) => w > widget.w);
   const narrower = WIDTHS.findLast((w) => w < widget.w);
   return (
@@ -265,7 +273,7 @@ function Dashboard() {
   useEffect(() => {
     if (loaded.data) setView(loaded.data);
   }, [loaded.data]);
-  const sensors = useSensors(useSensor(PointerSensor), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }));
+  const sensors = useSensors(useSensor(PointerSensor), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates, scrollBehavior: 'auto' }));
 
   // One request at a time, in order, so an older layout response cannot overwrite a newer change.
   const queue = useRef(Promise.resolve());
@@ -302,11 +310,7 @@ function Dashboard() {
   };
 
   const widgets = view?.widgets ?? [];
-  const move = (from: number, to: number) => {
-    const next = [...widgets];
-    next.splice(to, 0, ...next.splice(from, 1));
-    save(next);
-  };
+  const reorder = (from: number, to: number) => save(move(widgets, from, to));
 
   return (
     <div className="stack">
@@ -350,9 +354,18 @@ function Dashboard() {
         <DndContext
           sensors={sensors}
           collisionDetection={closestCenter}
+          accessibility={{
+            announcements: sortAnnouncements(
+              widgets.map((w) => w.id),
+              (id) => {
+                const widget = widgets.find((w) => w.id === id);
+                return widget ? titles[widget.kind] : 'widget';
+              },
+            ),
+          }}
           onDragEnd={({ active, over }) => {
             if (over && active.id !== over.id)
-              move(
+              reorder(
                 widgets.findIndex((w) => w.id === active.id),
                 widgets.findIndex((w) => w.id === over.id),
               );
@@ -370,7 +383,7 @@ function Dashboard() {
                   collections={view.collections}
                   act={act}
                   change={(patch) => save(widgets.map((w) => (w.id === widget.id ? { ...w, ...patch } : w)))}
-                  move={(to) => move(index, to)}
+                  move={(to) => reorder(index, to)}
                   remove={() => save(widgets.filter((w) => w.id !== widget.id))}
                 />
               ))}

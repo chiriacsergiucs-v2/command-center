@@ -5,7 +5,8 @@ import type { Db } from '../db.js';
 import { AppError } from '../errors.js';
 import { sessionTags } from '../ingestion/store.js';
 
-const MAX_REGEX_INPUT = 100_000;
+// Holds the largest conversation an import accepts: a shorter cut reports "no match" for text that is there.
+const MAX_REGEX_INPUT = 10 * 1024 * 1024;
 const REGEX_TIMEOUT_MS = 50;
 
 const testScript = new vm.Script('new RegExp(pattern, flags).test(input)');
@@ -19,7 +20,7 @@ export const withRegexBudget = <T>(run: () => T): T => budget.run({ left: REGEX_
 // Reused: a new context per value would cost more than the matching.
 const sandbox = vm.createContext({});
 
-// User patterns can backtrack catastrophically (E6): cap the input and the time.
+// User patterns can backtrack catastrophically (E6): the time limit interrupts them, and the input is capped.
 function sandboxed(script: vm.Script, pattern: string, flags: string, input: string): unknown {
   const shared = budget.getStore();
   const timeout = Math.floor(Math.min(REGEX_TIMEOUT_MS, shared?.left ?? REGEX_TIMEOUT_MS));

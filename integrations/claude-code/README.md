@@ -138,4 +138,5 @@ Not enforced:
   descriptions or filled the fields truthfully.
 - Archiving from the claude.ai web or mobile app runs none of this.
 
-The hook keeps only timestamps per session in `~/.command-center`.
+The hook keeps only timestamps per session in `~/.command-center`
+(`COMMAND_CENTER_STATE` overrides it).

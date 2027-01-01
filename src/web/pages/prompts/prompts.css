@@ -62,6 +62,10 @@ ol.ps-list {
   gap: 8px;
   align-items: flex-start;
 }
+.ps-order {
+  display: grid;
+  gap: 4px;
+}
 .ps-handle {
   cursor: grab;
   touch-action: none;
@@ -92,6 +96,9 @@ ol.ps-list {
   border-radius: 999px;
   font-size: 0.85em;
 }
+button.ps-tag {
+  border-color: var(--control-line);
+}
 .ps-notice {
   border: 1px solid var(--accent);
   border-radius: 6px;
@@ -108,7 +115,7 @@ ol.ps-list {
   align-items: center;
   min-height: 40px;
   padding: 8px 10px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-line);
   border-radius: 6px;
   color: inherit;
   text-decoration: none;
@@ -232,7 +239,7 @@ ol.ps-list {
 }
 @media (max-width: 640px) {
   .ps-actions {
-    bottom: 68px;
+    bottom: calc(68px + env(safe-area-inset-bottom));
   }
 }
 

@@ -1,11 +1,13 @@
 import { type FormEvent, useEffect, useState } from 'react';
 import { type PublishField, publishFieldTypes } from '../../../shared/publish';
 import { api } from '../../api';
+import { useUnloadWarning } from '../../discard';
 import { ErrorNotice, errorText, Skeleton, useLoad } from '../sessions/shared';
 
 type Row = PublishField & { row: number };
 let nextRow = 0;
 const withRow = (field: PublishField): Row => ({ ...field, row: nextRow++ });
+const toFields = (rows: Row[]): PublishField[] => rows.map(({ row: _row, ...field }) => field);
 
 export function PublishFields() {
   const { data, error, reload } = useLoad<{ version: string; fields: PublishField[] }>('/publish-fields');
@@ -14,8 +16,14 @@ export function PublishFields() {
   const [message, setMessage] = useState('');
   const [saveError, setSaveError] = useState('');
 
+  const [stored, setStored] = useState('');
+  useUnloadWarning(rows !== null && JSON.stringify(toFields(rows)) !== stored);
+
   useEffect(() => {
-    if (data) setRows(data.fields.map(withRow));
+    if (!data) return;
+    const loaded = data.fields.map(withRow);
+    setRows(loaded);
+    setStored(JSON.stringify(toFields(loaded)));
   }, [data]);
 
   const change = (row: number, patch: Partial<PublishField>) => {
@@ -30,7 +38,9 @@ export function PublishFields() {
     setMessage('');
     setSaveError('');
     try {
-      await api('/publish-fields', 'PUT', { fields: rows.map(({ row: _row, ...field }) => field) });
+      const fields = toFields(rows);
+      await api('/publish-fields', 'PUT', { fields });
+      setStored(JSON.stringify(fields));
       setMessage('Saved.');
     } catch (e) {
       setSaveError(errorText(e));
@@ -76,7 +86,7 @@ export function PublishFields() {
                       ))}
                     </select>
                   </label>
-                  <label>
+                  <label className="check">
                     <input type="checkbox" checked={f.required} onChange={(e) => change(f.row, { required: e.target.checked })} /> Required
                   </label>
                 </div>

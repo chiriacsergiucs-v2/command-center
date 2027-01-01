@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import type { Collection, Item, ItemFilter } from '../../../shared/collections';
 import { api } from '../../api';
+import { Clamp } from '../../ui';
 import { type FieldLike, formatValue, Value } from './FieldInput';
 import { ItemDrawer } from './ItemDrawer';
 import { ConfirmButton, ErrorNote, errorText, Loadable, useLoad } from './util';
@@ -44,7 +45,19 @@ const needsValue = (op: ItemFilter['op']) => op !== 'exists' && op !== 'not_exis
 export function CollectionPage() {
   const { slug = '' } = useParams();
   const collection = useLoad<Collection>(`/collections/${encodeURIComponent(slug)}`);
-  return <Loadable load={collection}>{(c) => <Items key={c.id} collection={c} />}</Loadable>;
+  return (
+    <>
+      {collection.error && !collection.data && (
+        <>
+          <p>
+            <Link to="/collections">← Collections</Link>
+          </p>
+          <h1>Collection not available</h1>
+        </>
+      )}
+      <Loadable load={collection}>{(c) => <Items key={c.id} collection={c} />}</Loadable>
+    </>
+  );
 }
 
 function useDebounced(value: string, ms: number): string {
@@ -250,8 +263,14 @@ function Items({ collection }: { collection: Collection }) {
       <p>
         <Link to="/collections">← Collections</Link>
       </p>
-      <h1>{collection.name}</h1>
-      {collection.description && <p>{collection.description}</p>}
+      <Clamp as="h1" lines={3}>
+        {collection.name}
+      </Clamp>
+      {collection.description && (
+        <Clamp as="p" lines={3}>
+          {collection.description}
+        </Clamp>
+      )}
       <div className="toolbar">
         <button type="button" className="primary" onClick={() => open('new')}>
           New item
@@ -362,14 +381,14 @@ function Items({ collection }: { collection: Collection }) {
             return (
               // biome-ignore lint/suspicious/noArrayIndexKey: rows have no id and every input in them is controlled by value
               <div className="toolbar" key={i}>
-                <select aria-label="Filter field" value={f.field} onChange={(e) => set({ field: e.target.value, value: '' })}>
+                <select aria-label={`Filter ${i + 1} field`} value={f.field} onChange={(e) => set({ field: e.target.value, value: '' })}>
                   {names.map(([k, n]) => (
                     <option key={k} value={k}>
                       {n}
                     </option>
                   ))}
                 </select>
-                <select aria-label="Filter operator" value={f.op} onChange={(e) => set({ op: e.target.value as ItemFilter['op'] })}>
+                <select aria-label={`Filter ${i + 1} operator`} value={f.op} onChange={(e) => set({ op: e.target.value as ItemFilter['op'] })}>
                   {ops.map(([k, n]) => (
                     <option key={k} value={k}>
                       {n}
@@ -378,7 +397,7 @@ function Items({ collection }: { collection: Collection }) {
                 </select>
                 {needsValue(f.op) &&
                   (choices ? (
-                    <select aria-label="Filter value" value={String(f.value ?? '')} onChange={(e) => set({ value: e.target.value })}>
+                    <select aria-label={`Filter ${i + 1} value`} value={String(f.value ?? '')} onChange={(e) => set({ value: e.target.value })}>
                       <option value="">Choose…</option>
                       {choices.map(([k, n]) => (
                         <option key={k} value={k}>
@@ -388,13 +407,13 @@ function Items({ collection }: { collection: Collection }) {
                     </select>
                   ) : (
                     <input
-                      aria-label="Filter value"
+                      aria-label={`Filter ${i + 1} value`}
                       type={field?.type === 'date' ? 'date' : field?.type === 'number' || field?.type === 'money' ? 'number' : 'text'}
                       value={String(f.value ?? '')}
                       onChange={(e) => set({ value: e.target.value })}
                     />
                   ))}
-                <button type="button" onClick={() => change({ filters: config.filters.filter((_, j) => j !== i) })}>
+                <button type="button" aria-label={`Remove filter ${i + 1}`} onClick={() => change({ filters: config.filters.filter((_, j) => j !== i) })}>
                   Remove filter
                 </button>
               </div>

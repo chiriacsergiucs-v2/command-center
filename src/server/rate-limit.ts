@@ -1,4 +1,5 @@
 import type { Context } from 'hono';
+import { config } from './config.js';
 import type { Db } from './db.js';
 import { AppError } from './errors.js';
 
@@ -19,8 +20,11 @@ export function rateLimiter(limit: number, windowMs: number) {
   return Object.assign(take, { clear: (key: string) => void hits.delete(key) });
 }
 
-export const clientAddress = (c: Context): string =>
-  (c.env as { incoming?: { socket?: { remoteAddress?: string } } })?.incoming?.socket?.remoteAddress ?? 'local';
+export function clientAddress(c: Context): string {
+  // The last hop is the one the proxy added; earlier ones came from the client.
+  const forwarded = config.trustProxy ? c.req.header('x-forwarded-for')?.split(',').at(-1)?.trim() : undefined;
+  return forwarded || ((c.env as { incoming?: { socket?: { remoteAddress?: string } } })?.incoming?.socket?.remoteAddress ?? 'local');
+}
 
 const AI_PER_MINUTE = 30;
 const aiLimits = new WeakMap<Db, ReturnType<typeof rateLimiter>>();

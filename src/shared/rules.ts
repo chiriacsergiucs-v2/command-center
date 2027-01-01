@@ -15,7 +15,7 @@ export const metadataKeys = [
   'message_count',
 ] as const;
 
-export const targetSchema = z.discriminatedUnion('kind', [
+const targetSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('prompt') }),
   z.object({ kind: z.literal('response') }),
   z.object({ kind: z.literal('conversation') }),
@@ -54,7 +54,7 @@ const validRegex = (source: string): boolean => {
   }
 };
 
-export const conditionSchema: z.ZodType<Condition> = z.lazy(() =>
+const conditionSchema: z.ZodType<Condition> = z.lazy(() =>
   z.union([
     z.discriminatedUnion('type', [
       z.object({ type: z.enum(['and', 'or']), children: z.array(conditionSchema).min(1).max(50) }),
@@ -82,7 +82,7 @@ export const conditionSchema: z.ZodType<Condition> = z.lazy(() =>
   ]),
 );
 
-export function conditionDepth(c: Condition): number {
+function conditionDepth(c: Condition): number {
   if (c.type === 'and' || c.type === 'or') return 1 + Math.max(...c.children.map(conditionDepth));
   if (c.type === 'not') return 1 + conditionDepth(c.child);
   return 1;
@@ -94,7 +94,7 @@ const collection = z.string().min(1).max(60);
 const values = z.record(z.string(), z.unknown()).default({});
 export const entityKinds = ['product', 'organisation', 'person', 'topic', 'technology', 'other'] as const;
 
-export const actionSchema = z.discriminatedUnion('kind', [
+const actionSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('add_item'), mode, collection, title: z.string().max(300).default('{{title}}'), values, status: z.string().max(60).optional() }),
   z.object({
     kind: z.literal('extract_entities'),
@@ -151,7 +151,7 @@ export interface EvalContext {
 }
 
 /** null means unknown: a semantic leaf that has not been classified. */
-export type Verdict = boolean | null;
+type Verdict = boolean | null;
 
 export interface Trace {
   type: Condition['type'];
@@ -161,7 +161,7 @@ export interface Trace {
   children?: Trace[];
 }
 
-export interface EvalHooks {
+interface EvalHooks {
   /** Supplied by the server so user patterns run under a time limit. */
   regexTest(pattern: string, flags: string, input: string): boolean;
   semantic?(leaf: SemanticCondition): Verdict;

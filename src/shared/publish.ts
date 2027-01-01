@@ -3,7 +3,7 @@ import { z } from 'zod';
 export const publishFieldTypes = ['text', 'list', 'url', 'number', 'boolean'] as const;
 export type PublishFieldType = (typeof publishFieldTypes)[number];
 
-export const publishFieldSchema = z.object({
+const publishFieldSchema = z.object({
   key: z.string().regex(/^[a-z][a-z0-9_]{0,59}$/, 'Lowercase letters, digits and _ only'),
   label: z.string().trim().min(1).max(100),
   type: z.enum(publishFieldTypes),

@@ -3,6 +3,7 @@ import type { Page } from '../../pages';
 import { EditorPage } from './EditorPage';
 import { ListPage } from './ListPage';
 import '../collections/collections.css';
+import { NotFound } from '../../ui';
 import './rules.css';
 
 function Rules() {
@@ -11,7 +12,7 @@ function Rules() {
       <Route index element={<ListPage />} />
       <Route path="new" element={<EditorPage />} />
       <Route path=":id" element={<EditorPage />} />
-      <Route path="*" element={<p>Page not found.</p>} />
+      <Route path="*" element={<NotFound />} />
     </Routes>
   );
 }

@@ -179,6 +179,14 @@ export function library(db: Db): ComposeLibrary {
 /** Rejects unknown references, bad conditions and template cycles (E21) before anything is stored. */
 export function checkComposition(db: Db, promptId: string | null, list: Component[], editedGroup?: { id: string; components: Component[] }): void {
   const lib = library(db);
+  // The deepest nesting each template or group passed at: checking it again no deeper adds nothing,
+  // and repeated references would otherwise take exponential time.
+  const passed = new Map<string, number>();
+  const enter = (key: string, children: Component[], stack: string[]) => {
+    if ((passed.get(key) ?? -1) >= stack.length) return;
+    visit(children, [...stack, key]);
+    passed.set(key, stack.length);
+  };
   const visit = (items: Component[], stack: string[]) => {
     for (const c of flatten(items)) {
       if (c.kind === 'snippet' && !lib.snippet(c.refId ?? '')) throw new AppError(422, `Snippet ${c.refId ?? ''} not found`);
@@ -191,7 +199,7 @@ export function checkComposition(db: Db, promptId: string | null, list: Componen
         const children = c.refId === editedGroup?.id ? editedGroup.components : lib.group(c.refId);
         if (!children) throw new AppError(422, 'Component group not found');
         if (stack.includes(`group:${c.refId}`)) throw new AppError(422, 'Component groups form a cycle');
-        visit(children, [...stack, `group:${c.refId}`]);
+        enter(`group:${c.refId}`, children, stack);
       }
       if (c.kind === 'template') {
         const ref = c.refId ?? '';
@@ -199,7 +207,7 @@ export function checkComposition(db: Db, promptId: string | null, list: Componen
         const template = lib.template(ref);
         if (!template) throw new AppError(422, `Template ${ref} not found`);
         if (stack.length >= 10) throw new AppError(422, 'Templates are nested too deeply');
-        visit(template.components ?? [], [...stack, ref]);
+        enter(ref, template.components ?? [], stack);
       }
     }
   };
@@ -230,7 +238,7 @@ export function assembleVersion(
   return { ...result, version: v.version, protectedTexts };
 }
 
-export interface NewVersion {
+interface NewVersion {
   body?: string;
   components?: Component[];
   variables?: Variable[];

@@ -99,9 +99,11 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Result' }
+        '400': { $ref: '#/components/responses/Error', description: Invalid JSON or invalid Idempotency-Key. }
         '401': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
         '409': { $ref: '#/components/responses/Error', description: 'Missing or old fields_version (details.fields_version is current), or an ingestion conflict.' }
+        '413': { $ref: '#/components/responses/Error', description: Body over 10 MB. }
         '422': { $ref: '#/components/responses/Error', description: 'details lists one "key: message" per bad field.' }
         '429': { $ref: '#/components/responses/Error' }
   /api/v1/collections:
@@ -114,6 +116,7 @@ paths:
           description: '`{collections: [{slug, name, description, dedupeKeyFields, fields, statuses}]}`'
         '401': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error', description: The token may not write items. }
+        '429': { $ref: '#/components/responses/Error' }
   /api/v1/collections/{collection}/items:
     post:
       summary: Create an item, or update the one with the same dedupe key
@@ -137,10 +140,14 @@ paths:
       responses:
         '201': { description: Created., content: { application/json: { schema: { $ref: '#/components/schemas/ItemResult' } } } }
         '200': { description: Updated., content: { application/json: { schema: { $ref: '#/components/schemas/ItemResult' } } } }
+        '400': { $ref: '#/components/responses/Error', description: Invalid JSON or invalid Idempotency-Key. }
+        '401': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
         '409': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error', description: Body over 10 MB. }
         '422': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
   /api/v1/collections/{collection}/items/{itemId}:
     patch:
       summary: Update an item; values set by hand are kept
@@ -162,10 +169,14 @@ paths:
                 session: { type: string }
       responses:
         '200': { description: Updated., content: { application/json: { schema: { $ref: '#/components/schemas/ItemResult' } } } }
+        '400': { $ref: '#/components/responses/Error', description: Invalid JSON or invalid Idempotency-Key. }
+        '401': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
         '409': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error', description: Body over 10 MB. }
         '422': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
 components:
   parameters:
     IdempotencyKey:

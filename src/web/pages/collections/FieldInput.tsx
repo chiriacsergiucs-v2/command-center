@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import type { FieldOptions, FieldType, Item } from '../../../shared/collections';
+import { cutNotice } from '../../lists';
 import { ErrorNote, useLoad } from './util';
 
 export interface FieldLike {
@@ -41,24 +42,34 @@ interface Props {
   onChange: (value: unknown) => void;
 }
 
-function Reference({ field, value, onChange }: Props) {
+/** Renders its own label, so that a load error stays outside it. */
+function Reference({ field, value, onChange, title }: Props & { title: string }) {
   const target = field.options?.collection;
-  const items = useLoad<{ items: Item[] }>(target ? `/collections/${encodeURIComponent(target)}/items?limit=500&sort=title&dir=asc` : null);
+  const items = useLoad<{ items: Item[]; total: number }>(target ? `/collections/${encodeURIComponent(target)}/items?limit=500&sort=title&dir=asc` : null);
   const current = typeof value === 'string' ? value : '';
-  if (!target) return <input value={current} placeholder="Item ID" onChange={(e) => onChange(e.target.value)} />;
+  const cut = cutNotice(items.data);
   return (
-    <>
-      <select value={current} onChange={(e) => onChange(e.target.value)}>
-        <option value="">—</option>
-        {current && !items.data?.items.some((i) => i.id === current) && <option value={current}>{current}</option>}
-        {items.data?.items.map((i) => (
-          <option key={i.id} value={i.id}>
-            {i.title}
-          </option>
-        ))}
-      </select>
+    <div className="field">
+      {/* biome-ignore lint/a11y/noLabelWithoutControl: both branches are a control */}
+      <label>
+        {title}
+        {target ? (
+          <select value={current} onChange={(e) => onChange(e.target.value)}>
+            <option value="">—</option>
+            {current && !items.data?.items.some((i) => i.id === current) && <option value={current}>{current}</option>}
+            {items.data?.items.map((i) => (
+              <option key={i.id} value={i.id}>
+                {i.title}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <input value={current} placeholder="Item ID" onChange={(e) => onChange(e.target.value)} />
+        )}
+      </label>
+      {cut && <small>{cut}</small>}
       <ErrorNote error={items.error} onRetry={items.reload} />
-    </>
+    </div>
   );
 }
 
@@ -145,17 +156,17 @@ export function FieldInput(props: Props) {
   const text = typeof value === 'string' ? value : '';
   if (field.type === 'list')
     return (
-      <div className="field">
-        <span>{title}</span>
+      <fieldset className="field">
+        <legend>{title}</legend>
         <Records {...props} />
-      </div>
+      </fieldset>
     );
   if (field.type === 'money')
     return (
-      <div className="field">
-        <span>{title}</span>
+      <fieldset className="field">
+        <legend>{title}</legend>
         <Money {...props} />
-      </div>
+      </fieldset>
     );
   if (field.type === 'multi_select') {
     const chosen = Array.isArray(value) ? (value as string[]) : [];
@@ -171,6 +182,7 @@ export function FieldInput(props: Props) {
       </fieldset>
     );
   }
+  if (field.type === 'reference') return <Reference {...props} title={title} />;
   let control: ReactNode;
   if (field.type === 'long_text') control = <textarea rows={4} value={text} onChange={(e) => onChange(e.target.value)} />;
   else if (field.type === 'number')
@@ -199,7 +211,6 @@ export function FieldInput(props: Props) {
         ))}
       </select>
     );
-  else if (field.type === 'reference') control = <Reference {...props} />;
   else
     control = (
       <input

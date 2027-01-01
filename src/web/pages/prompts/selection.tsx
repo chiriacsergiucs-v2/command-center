@@ -1,7 +1,9 @@
 import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { VARIABLE_NAME } from '../../../shared/compose.js';
 import { type DiffPart, type ProtectedSpan, SNIPPET_KINDS } from '../../../shared/prompts.js';
 import { api } from '../../api';
 import { useKeepFocus } from '../../discard';
+import { AddSelect } from '../collections/util';
 import { Confirm, ErrorNote, isStale, label, StaleNote, useAction, useLoad } from './common';
 import type { Snippet, Version } from './types';
 
@@ -91,7 +93,7 @@ function ProposalReview({
               key={i}
               className={`ps-hunk${accepted[i] ? '' : ' off'}`}
               aria-pressed={accepted[i]}
-              aria-label={`Replace "${p.removed}" with "${p.added}"`}
+              aria-label={`Replace “${p.removed}” with “${p.added}”`}
               onClick={() => setAccepted(accepted.map((a, j) => (j === i ? !a : a)))}
             >
               <del>{p.removed}</del>
@@ -258,22 +260,14 @@ export function TextEditor({
       {composed && <p className="ps-notice">This prompt is composed: change its text in the Composer tab. You can still lock and unlock text here.</p>}
       {!composed && (snippets.data?.snippets.length ?? 0) > 0 && (
         <div className="toolbar">
-          <label>
-            Insert snippet at cursor
-            <select
-              value=""
-              onChange={(e) => {
-                if (e.target.value) insertSnippet(e.target.value);
-              }}
-            >
-              <option value="">Choose…</option>
-              {snippets.data!.snippets.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.title}
-                </option>
-              ))}
-            </select>
-          </label>
+          <AddSelect label="Insert snippet at cursor" visibleLabel onAdd={insertSnippet}>
+            <option value="">Choose…</option>
+            {snippets.data!.snippets.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.title}
+              </option>
+            ))}
+          </AddSelect>
         </div>
       )}
       <div className="ps-editor">
@@ -313,21 +307,23 @@ export function TextEditor({
           <button type="button" className="primary" disabled={action.busy} onClick={() => save()}>
             Save new version
           </button>
-          <button
-            type="button"
-            onClick={() => {
+          <Confirm
+            question="Discard typed changes?"
+            confirmLabel="Discard"
+            onConfirm={() => {
               setDraft(shownBody);
               action.clear();
             }}
           >
             Discard
-          </button>
+          </Confirm>
           <span className="ps-muted">Save or discard to use selection actions.</span>
         </div>
       )}
 
       {selected ? (
-        <div className="ps-actions" role="toolbar" aria-label="Selection actions">
+        // biome-ignore lint/a11y/useSemanticElements: a labelled group of buttons; <fieldset> is for form fields
+        <div className="ps-actions" role="group" aria-label="Selection actions">
           {MODES.map(([key, text]) => {
             const onlyText = composed && key !== 'keep';
             return (
@@ -382,14 +378,21 @@ export function TextEditor({
             <label>
               Switch name (optional)
               {/* biome-ignore lint/a11y/noAutofocus: the user just opened this form, so focus moves to its first field */}
-              <input name="name" pattern="[A-Za-z_][A-Za-z0-9_]{0,63}" title="Letters, digits and _, not starting with a digit" autoFocus />
+              <input name="name" pattern={VARIABLE_NAME.source} spellCheck={false} title="Letters, digits and _, not starting with a digit" autoFocus />
             </label>
           )}
           {mode === 'variable' && (
             <label>
               Variable name
-              {/* biome-ignore lint/a11y/noAutofocus: the user just opened this form, so focus moves to its first field */}
-              <input name="name" required pattern="[A-Za-z_][A-Za-z0-9_]{0,63}" title="Letters, digits and _, not starting with a digit" autoFocus />
+              <input
+                name="name"
+                required
+                pattern={VARIABLE_NAME.source}
+                spellCheck={false}
+                title="Letters, digits and _, not starting with a digit"
+                // biome-ignore lint/a11y/noAutofocus: the user just opened this form, so focus moves to its first field
+                autoFocus
+              />
             </label>
           )}
           {mode === 'snippet' && (
@@ -442,8 +445,6 @@ export function TextEditor({
             <button
               type="button"
               className="primary"
-              // biome-ignore lint/a11y/noAutofocus: focus moves to the confirmation the user just asked for
-              autoFocus
               disabled={action.busy}
               onClick={() =>
                 void action.run(async () => {
@@ -454,7 +455,8 @@ export function TextEditor({
             >
               Yes, unlock
             </button>
-            <button type="button" onClick={() => setUnlocking(null)}>
+            {/* biome-ignore lint/a11y/noAutofocus: focus moves to the confirmation, on the choice that changes nothing */}
+            <button type="button" autoFocus onClick={() => setUnlocking(null)}>
               Cancel
             </button>
           </div>

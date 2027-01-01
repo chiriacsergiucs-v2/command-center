@@ -6,7 +6,7 @@ import { type Db, now } from '../db.js';
 
 export const NO_USAGE = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
 
-export const DEFAULT_MODEL = 'claude-opus-5-6';
+const DEFAULT_MODEL = 'claude-opus-5-6';
 const DEFAULT_MONTHLY_LIMIT_USD = 20;
 const DEFAULT_TOKEN_CAP = 200_000;
 
@@ -89,7 +89,7 @@ export const monthlyLimitUsd = (db: Db): number | null => limit(db, 'monthly_spe
 export const tokenCap = (db: Db): number | null => limit(db, 'per_execution_token_cap', DEFAULT_TOKEN_CAP);
 export const defaultModel = (db: Db): string => getSetting(db, 'default_model') ?? DEFAULT_MODEL;
 
-export const BACKGROUND_MODEL = 'claude-sonnet-5-6';
+const BACKGROUND_MODEL = 'claude-sonnet-5-6';
 /** Used by every AiProvider call; executions keep their own model. */
 export const backgroundModel = (db: Db): string => getSetting(db, 'background_model') ?? BACKGROUND_MODEL;
 /** Off by default: batch results can take up to 24 hours. */
@@ -99,14 +99,16 @@ export const batchEnabled = (db: Db): boolean => getSetting(db, 'batch_backgroun
 export const pendingBatchMicros = (db: Db): number =>
   (db.prepare('SELECT COALESCE(SUM(reserved_usd_micros), 0) AS n FROM ai_batch_requests WHERE error_type IS NULL AND text IS NULL').get() as { n: number }).n;
 
+/** First day of the current month (UTC), from which the spend limit counts. */
+export const monthStart = (): string => `${new Date().toISOString().slice(0, 7)}-01`;
+
 export function spentThisMonthMicros(db: Db): number {
-  const month = `${new Date().toISOString().slice(0, 7)}-01`;
-  return (db.prepare('SELECT COALESCE(SUM(cost_usd_micros), 0) AS spent FROM api_usage WHERE at >= ?').get(month) as { spent: number }).spent;
+  return (db.prepare('SELECT COALESCE(SUM(cost_usd_micros), 0) AS spent FROM api_usage WHERE at >= ?').get(monthStart()) as { spent: number }).spent;
 }
 
 // ---------- prices (R-9.5): versioned by effective_from ----------
 
-export interface Rates {
+interface Rates {
   inputUsd: number;
   outputUsd: number;
   cacheReadUsd: number;
@@ -121,9 +123,9 @@ export interface Price extends Rates {
 
 /** USD per million tokens: input, output, cache read. Cache write is 1.25 x input. */
 const SEED: [string, number, number, number][] = [
-  ['claude-opus-5-6', 4, 20, 0.2],
+  [DEFAULT_MODEL, 4, 20, 0.2],
   ['claude-opus-5-5', 4, 20, 0.2],
-  ['claude-sonnet-5-6', 2, 10, 0.1],
+  [BACKGROUND_MODEL, 2, 10, 0.1],
   ['claude-haiku-5-5', 0.1, 0.5, 0.01],
   ['claude-fable-5-2', 8, 40, 0.2],
 ];

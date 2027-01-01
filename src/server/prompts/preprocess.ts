@@ -25,7 +25,7 @@ export const stepConfigs = {
   project_rules: z.object({ rules: lines }),
 } satisfies Record<PreStepKind, z.ZodType>;
 
-export interface PipelineStep {
+interface PipelineStep {
   id: string;
   position: number;
   kind: PreStepKind;
@@ -139,7 +139,8 @@ function tidy(text: string): string {
         ? part
         : part
             .replace(/\r\n?/g, '\n')
-            .replace(/[ \t]+$/gm, '')
+            // The lookbehind tries each run of spaces once: without it a long run takes quadratic time.
+            .replace(/(?<![ \t])[ \t]+$/gm, '')
             .replace(/\n{3,}/g, '\n\n'),
     )
     .join('')
@@ -166,7 +167,7 @@ function dedupe(text: string, notes: string[]): string {
     .join('\n');
 }
 
-export interface PreprocessInput {
+interface PreprocessInput {
   text: string;
   variables: Record<string, string>;
   /** Omitted: the default pipeline. null: no preprocessing. */

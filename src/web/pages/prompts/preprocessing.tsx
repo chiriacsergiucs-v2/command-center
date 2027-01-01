@@ -2,7 +2,8 @@ import { type FormEvent, useState } from 'react';
 import { AI_STEP_KINDS, PRE_STEP_KINDS, type PreprocessResult, type PreStepKind } from '../../../shared/prompts.js';
 import { api } from '../../api';
 import { useDiscardGuard } from '../../discard';
-import { AddSelect } from '../collections/util';
+import { pickPipeline } from '../../lists';
+import { AddSelect, useMounted } from '../collections/util';
 import { Confirm, DiffView, ErrorNote, KeyRequired, label, newId, SortableList, useAction, useLoad } from './common';
 import type { Prompt, Snippet } from './types';
 
@@ -183,15 +184,19 @@ function PipelineEditor({
   lists,
   onSaved,
   onDirty,
+  justCreated,
 }: {
+  justCreated: boolean;
   initial: Pipeline | null;
   lists: Lists;
-  onSaved: (id: string | null) => void;
+  onSaved: (pipeline: Pipeline | null) => void;
   onDirty: (dirty: boolean) => void;
 }) {
   const start = initial ?? { id: '', name: '', enabled: true, isDefault: false, steps: [] };
   const [pipeline, setPipeline] = useState<Pipeline>(start);
-  const [saved, setSaved] = useState(false);
+  // A first save remounts the editor under the new id: "Saved" still has to show there.
+  const [saved, setSaved] = useState(justCreated);
+  const mounted = useMounted();
   const action = useAction();
   const change = (patch: Partial<Pipeline>) => {
     const next = { ...pipeline, ...patch };
@@ -207,7 +212,7 @@ function PipelineEditor({
         : await api<{ pipeline: Pipeline }>('/preprocessing/pipelines', 'POST', strip(pipeline));
       setSaved(true);
       onDirty(false);
-      onSaved(result.pipeline.id);
+      onSaved(result.pipeline);
     });
   };
   return (
@@ -272,7 +277,7 @@ function PipelineEditor({
         </button>
         {initial && !initial.isDefault && (
           <Confirm
-            question={`Delete "${initial.name}"?`}
+            question={`Delete “${initial.name}”?`}
             confirmLabel="Delete"
             onConfirm={() =>
               void action.run(async () => {
@@ -285,7 +290,7 @@ function PipelineEditor({
             Delete
           </Confirm>
         )}
-        <span role="status">{saved ? 'Saved' : ''}</span>
+        <span role="status">{mounted && saved ? 'Saved' : ''}</span>
       </div>
       <ErrorNote error={action.error} />
     </form>
@@ -350,7 +355,10 @@ function Run({ pipelineId, dirty }: { pipelineId: string; dirty: boolean }) {
         </div>
       </form>
       <ErrorNote error={action.error ?? prompts.error} />
-      <div aria-live="polite">
+      <p className="visually-hidden" role="status">
+        {result ? `Run finished: ${result.log.length} steps, ${result.log.filter((s) => s.status === 'failed').length} failed.` : ''}
+      </p>
+      <div>
         {result && (
           <>
             {result.log.some((s) => s.reason?.includes('API key required')) && <KeyRequired />}
@@ -399,14 +407,17 @@ export function PreprocessingPage() {
   const collections = useLoad<{ collections: { id: string; name: string }[] }>('/collections');
   const [choice, setChoice] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
+  const [stored, setStored] = useState<Pipeline | null>(null);
   const discard = useDiscardGuard(dirty);
   const choose = (id: string) =>
     discard.guard(() => {
+      setStored(null);
       setChoice(id);
       setDirty(false);
     });
   const pipelines = list.data?.pipelines ?? [];
-  const selected = choice === 'new' ? null : (pipelines.find((p) => p.id === choice) ?? pipelines[0] ?? null);
+  const selected = pickPipeline(pipelines, choice, stored);
+  const options = selected && !pipelines.some((p) => p.id === selected.id) ? [...pipelines, selected] : pipelines;
   return (
     <div className="ps">
       <h1>Preprocessing</h1>
@@ -417,7 +428,7 @@ export function PreprocessingPage() {
         <>
           <div className="toolbar">
             <select aria-label="Pipeline" value={choice === 'new' ? 'new' : (selected?.id ?? '')} onChange={(e) => choose(e.target.value)}>
-              {pipelines.map((p) => (
+              {options.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}
                   {p.isDefault ? ' (default)' : ''}
@@ -431,16 +442,18 @@ export function PreprocessingPage() {
           </div>
           {discard.prompt}
           <PipelineEditor
-            key={selected?.id ?? 'new'}
+            key={`edit-${selected?.id ?? 'new'}`}
             initial={selected}
             lists={{ snippets: snippets.data?.snippets ?? [], collections: collections.data?.collections ?? [] }}
             onDirty={setDirty}
-            onSaved={(id) => {
-              setChoice(id);
+            justCreated={stored !== null && stored.id === selected?.id}
+            onSaved={(pipeline) => {
+              setStored(pipeline);
+              setChoice(pipeline?.id ?? null);
               list.reload();
             }}
           />
-          {selected && <Run key={selected.id} pipelineId={selected.id} dirty={dirty} />}
+          {selected && <Run key={`run-${selected.id}`} pipelineId={selected.id} dirty={dirty} />}
         </>
       )}
     </div>

@@ -20,6 +20,8 @@ const HEARTBEAT_MS = 30_000;
 const GRACE_MS = HEARTBEAT_MS;
 export const MAX_DEPTH = 3;
 
+const INTERRUPTED = 'Interrupted with no attempts left';
+
 export class PermanentError extends Error {}
 
 /** Thrown by a handler that waits for something: the job runs again later and no attempt is used up. */
@@ -82,7 +84,7 @@ export function recoverStaleJobs(db: Db): number {
   return db.transaction(() => {
     const dead = db
       .prepare(
-        `UPDATE jobs SET status = 'dead', lease_until = NULL, last_error = 'Interrupted with no attempts left', updated_at = ? WHERE ${stale} AND attempts >= max_attempts
+        `UPDATE jobs SET status = 'dead', lease_until = NULL, last_error = '${INTERRUPTED}', updated_at = ? WHERE ${stale} AND attempts >= max_attempts
          RETURNING id`,
       )
       .all(now(), cutoff) as { id: string }[];
@@ -95,14 +97,14 @@ export function recoverStaleJobs(db: Db): number {
 function failRuns(db: Db, jobId: string): void {
   for (const table of ['rule_runs', 'pipeline_runs']) {
     db.prepare(
-      `UPDATE ${table} SET status = 'failed', error = 'Interrupted with no attempts left', finished_at = ?
+      `UPDATE ${table} SET status = 'failed', error = '${INTERRUPTED}', finished_at = ?
        WHERE status IN ('queued','running') AND id = (SELECT json_extract(payload_json, '$.runId') FROM jobs WHERE id = ?)`,
     ).run(now(), jobId);
   }
   // A rule job names its run by rule, session revision and run number instead of an id.
   const field = (name: string) => `json_extract(payload_json, '$.${name}')`;
   db.prepare(
-    `UPDATE rule_runs SET status = 'failed', error = 'Interrupted with no attempts left', finished_at = ?
+    `UPDATE rule_runs SET status = 'failed', error = '${INTERRUPTED}', finished_at = ?
      WHERE status IN ('queued','running') AND (rule_id, rule_version, session_id, session_revision, run_no) =
        (SELECT ${['ruleId', 'version', 'sessionId', 'revision', 'runNo'].map(field).join(', ')} FROM jobs WHERE id = ? AND type = 'run_rule')`,
   ).run(now(), jobId);

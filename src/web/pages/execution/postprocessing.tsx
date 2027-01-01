@@ -2,7 +2,8 @@ import { type FormEvent, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../api';
 import { useDiscardGuard } from '../../discard';
-import { AddSelect } from '../collections/util';
+import { pickPipeline } from '../../lists';
+import { AddSelect, useMounted } from '../collections/util';
 import { Confirm, ErrorNote, label, newId, SortableList, useAction, useLoad, when } from '../prompts/common';
 import type { Prompt } from '../prompts/types';
 
@@ -213,10 +214,12 @@ function Editor({
   lists,
   onSaved,
   onDirty,
+  justCreated,
 }: {
+  justCreated: boolean;
   initial: Pipeline | null;
   lists: Lists;
-  onSaved: (id: string | null) => void;
+  onSaved: (pipeline: Pipeline | null) => void;
   onDirty: (dirty: boolean) => void;
 }) {
   const [pipeline, setPipeline] = useState<Pipeline>(initial ?? blank);
@@ -224,7 +227,9 @@ function Editor({
   const [start, setStart] = useState(() => JSON.stringify(initial ?? blank));
   const dirty = JSON.stringify(pipeline) !== start;
   useEffect(() => onDirty(dirty), [dirty, onDirty]);
-  const [saved, setSaved] = useState(false);
+  // A first save remounts the editor under the new id: "Saved" still has to show there.
+  const [saved, setSaved] = useState(justCreated);
+  const mounted = useMounted();
   const action = useAction();
   const change = (patch: Partial<Pipeline>) => {
     setPipeline({ ...pipeline, ...patch });
@@ -240,7 +245,7 @@ function Editor({
       );
       setSaved(true);
       setStart(JSON.stringify(pipeline));
-      onSaved(result.pipeline.id);
+      onSaved(result.pipeline);
     });
   };
   return (
@@ -299,7 +304,7 @@ function Editor({
         </button>
         {initial && (
           <Confirm
-            question={`Delete "${initial.name}"?`}
+            question={`Delete “${initial.name}”?`}
             confirmLabel="Delete"
             onConfirm={() =>
               void action.run(async () => {
@@ -311,7 +316,7 @@ function Editor({
             Delete
           </Confirm>
         )}
-        <span role="status">{saved ? 'Saved' : ''}</span>
+        <span role="status">{mounted && saved ? 'Saved' : ''}</span>
       </div>
       <ErrorNote error={action.error} />
     </form>
@@ -372,14 +377,17 @@ export function PostprocessingPage() {
   const collections = useLoad<{ collections: Lists['collections'] }>('/collections');
   const [choice, setChoice] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
+  const [stored, setStored] = useState<Pipeline | null>(null);
   const discard = useDiscardGuard(dirty);
   const choose = (id: string) =>
     discard.guard(() => {
-      setDirty(false);
+      setStored(null);
       setChoice(id);
+      setDirty(false);
     });
   const pipelines = list.data?.pipelines ?? [];
-  const selected = choice === 'new' ? null : (pipelines.find((p) => p.id === choice) ?? pipelines[0] ?? null);
+  const selected = pickPipeline(pipelines, choice, stored);
+  const options = selected && !pipelines.some((p) => p.id === selected.id) ? [...pipelines, selected] : pipelines;
   return (
     <div className="ps">
       <h1>Postprocessing</h1>
@@ -391,7 +399,7 @@ export function PostprocessingPage() {
         <>
           <div className="toolbar">
             <select aria-label="Pipeline" value={choice === 'new' || !selected ? 'new' : selected.id} onChange={(e) => choose(e.target.value)}>
-              {pipelines.map((p) => (
+              {options.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}
                 </option>
@@ -404,16 +412,18 @@ export function PostprocessingPage() {
           </div>
           {discard.prompt}
           <Editor
-            key={selected?.id ?? 'new'}
+            key={`edit-${selected?.id ?? 'new'}`}
             initial={selected}
             onDirty={setDirty}
             lists={{ prompts: prompts.data?.prompts ?? [], collections: collections.data?.collections ?? [] }}
-            onSaved={(id) => {
-              setChoice(id);
+            justCreated={stored !== null && stored.id === selected?.id}
+            onSaved={(pipeline) => {
+              setStored(pipeline);
+              setChoice(pipeline?.id ?? null);
               list.reload();
             }}
           />
-          {selected && <Runs key={selected.id} pipelineId={selected.id} />}
+          {selected && <Runs key={`runs-${selected.id}`} pipelineId={selected.id} />}
         </>
       )}
     </div>

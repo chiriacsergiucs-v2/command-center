@@ -51,6 +51,10 @@ fieldset {
   display: grid;
   gap: 4px;
 }
+fieldset.field {
+  border: 0;
+  padding: 0;
+}
 .money {
   display: flex;
   gap: 6px;
@@ -142,7 +146,7 @@ button.danger {
   max-width: 100%;
   border: 0;
   border-left: 1px solid var(--line);
-  padding: 16px;
+  padding: 16px 16px max(16px, env(safe-area-inset-bottom));
   overflow-wrap: anywhere;
 }
 .drawer::backdrop {

@@ -1,10 +1,11 @@
 import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import type { Collection, Item } from '../../../shared/collections';
 import { ApiError, api } from '../../api';
 import { useDiscardGuard, useKeepFocus } from '../../discard';
+import { cutNotice } from '../../lists';
 import { cleanValue, FieldInput, formatValue } from './FieldInput';
-import { ConfirmButton, ErrorNote, errorText, send, useLoad } from './util';
+import { ConfirmButton, ErrorNote, errorText, useLoad } from './util';
 
 interface Revision {
   version: number;
@@ -57,14 +58,15 @@ export function ItemDrawer({
   const base = `/collections/${collection.id}`;
   const detail = useLoad<Detail>(isNew ? null : `${base}/items/${encodeURIComponent(itemId)}`);
   const duplicates = useLoad<{ groups: { reason: string; items: Item[] }[] }>(isNew ? null : `${base}/duplicates`);
-  const others = useLoad<{ items: Item[] }>(isNew ? null : `${base}/items?limit=500&sort=title&dir=asc`);
+  const others = useLoad<{ items: Item[]; total: number }>(isNew ? null : `${base}/items?limit=500&sort=title&dir=asc`);
   const [edits, setEdits] = useState<Edits>(noEdits);
   const [error, setError] = useState('');
-  // Creating remounts the drawer under the new id, so that one announces it.
-  const [notice, setNotice] = useState(() => (itemId === justCreated ? 'Created' : ''));
+  const [notice, setNotice] = useState('');
+  // Creating remounts the drawer under the new id, so that one announces it, once its status region is there.
   useEffect(() => {
+    if (itemId === justCreated) setNotice('Created');
     justCreated = '';
-  }, []);
+  }, [itemId]);
   const [busy, setBusy] = useState(false);
   useKeepFocus(busy);
   const [mergeId, setMergeId] = useState('');
@@ -120,6 +122,7 @@ export function ItemDrawer({
 
   const unsaved = Object.keys(changed).length > 0 || title !== (item?.title ?? '') || (!isNew && status !== (item?.status ?? ''));
   const discard = useDiscardGuard(unsaved);
+  const navigate = useNavigate();
   // Closing through the element returns focus to what opened the drawer.
   const close = () => discard.guard(() => dialog.current?.close());
 
@@ -128,7 +131,7 @@ export function ItemDrawer({
     if (isNew) {
       const data = Object.fromEntries(Object.entries(changed).filter(([, v]) => v !== null && v !== ''));
       void run(async () => {
-        const created = await send<Item>(`${base}/items`, 'POST', { title, data, status: status || null });
+        const created = await api<Item>(`${base}/items`, 'POST', { title, data, status: status || null });
         justCreated = created.id;
         onOpen(created.id);
       }, 'Created');
@@ -136,7 +139,7 @@ export function ItemDrawer({
     }
     if (!item) return;
     void run(async () => {
-      await send(`${base}/items/${item.id}`, 'PATCH', {
+      await api(`${base}/items/${item.id}`, 'PATCH', {
         version: item.version,
         ...(edits.title !== undefined ? { title } : {}),
         ...(edits.status !== undefined ? { status: status || null } : {}),
@@ -220,15 +223,14 @@ export function ItemDrawer({
               {isNew ? 'Create item' : 'Save'}
             </button>
             {!isNew && dirty && (
-              <button
-                type="button"
-                onClick={() => {
+              <ConfirmButton
+                label="Discard edits"
+                confirmLabel="Confirm discard"
+                onConfirm={() => {
                   setEdits(noEdits);
                   setError('');
                 }}
-              >
-                Discard edits
-              </button>
+              />
             )}
             {item && !item.reviewed && (
               <button
@@ -271,7 +273,21 @@ export function ItemDrawer({
                   <strong>{s.role}</strong>
                   {s.fieldKey && ` · ${collection.fields.find((f) => f.key === s.fieldKey)?.label ?? s.fieldKey}`}
                   {' · '}
-                  {s.sourceDeleted ? <span>source deleted</span> : <Link to={`/sessions/${s.sessionId}`}>Open conversation</Link>}
+                  {s.sourceDeleted ? (
+                    <span>source deleted</span>
+                  ) : (
+                    <Link
+                      to={`/sessions/${s.sessionId}`}
+                      onClick={(e) => {
+                        // A click that opens a new tab leaves the drawer and its edits in place.
+                        if (!unsaved || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                        e.preventDefault();
+                        discard.guard(() => void navigate(`/sessions/${s.sessionId}`));
+                      }}
+                    >
+                      Open conversation
+                    </Link>
+                  )}
                   {s.excerpt && <blockquote>{s.excerpt}</blockquote>}
                   <small>{new Date(s.createdAt).toLocaleString()}</small>
                 </li>
@@ -349,6 +365,7 @@ export function ItemDrawer({
                 </label>
                 <ConfirmButton label="Merge" confirmLabel="Confirm merge" disabled={busy || dirty || !mergeId} onConfirm={() => void merge(item, mergeId)} />
               </div>
+              {cutNotice(others.data) && <p>{cutNotice(others.data)}</p>}
               {dirty && <p>Save or discard edits before merging.</p>}
             </>
           )}

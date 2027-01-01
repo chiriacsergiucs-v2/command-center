@@ -9,7 +9,7 @@ import { ftsQuery, indexDoc, removeDoc } from '../search.js';
 import * as s from './schemas.js';
 import { assertNotReferenced, checkComposition, flatten, type SnippetRow, toSnippet, usedBy } from './store.js';
 
-export interface SnippetInput {
+interface SnippetInput {
   kind: SnippetKind;
   title: string;
   body: string;

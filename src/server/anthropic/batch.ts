@@ -12,7 +12,7 @@ import { type Answer, merge, purgeAiCache, type Sources, toJson } from './cache.
 import { CallFailed, client, describe, type ModelCall, messageParams, preflight, recordUsage, textOf, usageOf } from './client.js';
 import { BATCH_FACTOR, costMicros, NO_USAGE, pendingBatchMicros, priceFor, readApiKey } from './store.js';
 
-export const RECHECK_MS = 60_000;
+const RECHECK_MS = 60_000;
 /** Results are gone from the API after 29 days. */
 const LOST_MS = 29 * 24 * 3600 * 1000;
 /** How long after an unconfirmed submission the batch list is taken as complete. */
@@ -48,6 +48,8 @@ const inFlight = (db: Db) => {
 
 const waiting = () => new Deferred(RECHECK_MS, 'waiting for batch results');
 const drop = (db: Db, key: string) => db.prepare('DELETE FROM ai_batch_requests WHERE key = ?').run(key);
+/** Best-effort calls: a batch left behind keeps running, billed, or keeps its data at the provider, so say which. */
+const logFailed = (what: 'cancel' | 'delete', batchId: string) => (e: unknown) => console.error(`batch ${what} failed`, batchId, describe(e).message);
 
 /** The outcome is unknown, so the worst case is counted: the spend limit must not be overshot. */
 function charge(db: Db, row: Pick<Row, 'key' | 'purpose' | 'model' | 'reserved_usd_micros'>): void {
@@ -106,7 +108,7 @@ export async function submitBatch(db: Db, key: string, call: ModelCall, jobId: s
     const batch = await api.messages.batches.create({ requests: [{ custom_id: key, params }] });
     // All data was deleted meanwhile: nothing should be processed.
     if (!db.prepare('UPDATE ai_batch_requests SET batch_id = ? WHERE key = ?').run(batch.id, key).changes) {
-      await api.messages.batches.cancel(batch.id).catch(() => {});
+      await api.messages.batches.cancel(batch.id).catch(logFailed('cancel', batch.id));
     }
   } catch (e) {
     // Otherwise the row stays, reserved and unconfirmed, until the batch list settles it.
@@ -216,7 +218,7 @@ async function collect(db: Db, api: Anthropic, row: Row, batchId: string): Promi
     }
   })();
   // The prompt and answer need not stay at the provider.
-  await api.messages.batches.delete(batchId).catch(() => {});
+  await api.messages.batches.delete(batchId).catch(logFailed('delete', batchId));
 }
 
 /** Before all data is wiped, key and batch ids included: best-effort cancellation. */
@@ -228,5 +230,5 @@ export function cancelBatches(db: Db): void {
   purgeAiCache(db);
   if (!key) return;
   const api = client(key, { maxRetries: 1, timeout: 10_000 });
-  for (const { id } of ids) api.messages.batches.cancel(id).catch(() => {});
+  for (const { id } of ids) api.messages.batches.cancel(id).catch(logFailed('cancel', id));
 }

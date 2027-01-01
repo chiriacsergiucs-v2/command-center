@@ -7,9 +7,20 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    /** Field-level problems the server listed, one line each. */
+    readonly details: string[] = [],
   ) {
     super(message);
   }
+}
+
+function failure(status: number, data: { error?: string; details?: unknown }): ApiError {
+  const details = Array.isArray(data.details)
+    ? data.details.map((d: unknown) =>
+        typeof d === 'string' ? d : `${(d as { path?: unknown[] }).path?.join('.') ?? ''}: ${(d as { message?: string }).message ?? ''}`,
+      )
+    : [];
+  return new ApiError(status, data.error ?? `Request failed (${status})`, details);
 }
 
 /** POSTs or reads under `/api`. Another tab that signed out and in replaces the CSRF token: fetch it and try once more. */
@@ -34,8 +45,14 @@ async function request(path: string, method: string, body: unknown, retry = true
 
 export async function api<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
   const response = await request(path, method, body);
-  const data = (await response.json().catch(() => ({}))) as { error?: string };
-  if (!response.ok) throw new ApiError(response.status, data.error ?? `Request failed (${response.status})`);
+  let unreadable = false;
+  const data = (await response.json().catch(() => {
+    unreadable = true;
+    return {};
+  })) as { error?: string; details?: unknown };
+  if (!response.ok) throw failure(response.status, data);
+  // A proxy or a wrong server can answer 200 with a page: that is not a success.
+  if (unreadable) throw new ApiError(response.status, 'The server sent an answer that could not be read');
   return data as T;
 }
 
@@ -43,8 +60,7 @@ export async function api<T>(path: string, method = 'GET', body?: unknown): Prom
 export async function apiStream(path: string, body: unknown, onEvent: (event: string, data: unknown) => void): Promise<void> {
   const response = await request(path, 'POST', body);
   if (!response.ok || !response.body) {
-    const data = (await response.json().catch(() => ({}))) as { error?: string };
-    throw new ApiError(response.status, data.error ?? `Request failed (${response.status})`);
+    throw failure(response.status, (await response.json().catch(() => ({}))) as { error?: string });
   }
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
   let buffer = '';
@@ -66,7 +82,8 @@ export async function apiStream(path: string, body: unknown, onEvent: (event: st
           .map((l) => l.slice(name.length + 2))
           .join('\n');
       const data = field('data');
-      if (field('event') === 'done') finished = true;
+      // An error event is the server's last word too: its message must not be replaced by "connection ended".
+      if (field('event') === 'done' || field('event') === 'error') finished = true;
       if (data) onEvent(field('event'), JSON.parse(data));
     }
   }
@@ -76,8 +93,7 @@ export async function apiStream(path: string, body: unknown, onEvent: (event: st
 export async function apiBlob(path: string, body: unknown): Promise<Blob> {
   const response = await request(path, 'POST', body);
   if (!response.ok) {
-    const data = (await response.json().catch(() => ({}))) as { error?: string };
-    throw new ApiError(response.status, data.error ?? `Request failed (${response.status})`);
+    throw failure(response.status, (await response.json().catch(() => ({}))) as { error?: string });
   }
   return response.blob();
 }

@@ -2,10 +2,11 @@ import { closestCenter, DndContext, KeyboardSensor, PointerSensor, useSensor, us
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import type { ReactNode } from 'react';
+import { lifted, sortAnnouncements } from '../../dnd';
 import { move } from '../collections/util';
 
 function Entry({ id, label, render }: { id: string; label: string; render: (handle: ReactNode) => ReactNode }) {
-  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition } = useSortable({ id });
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id });
   const handle = (
     <button
       type="button"
@@ -19,7 +20,7 @@ function Entry({ id, label, render }: { id: string; label: string; render: (hand
     </button>
   );
   return (
-    <li ref={setNodeRef} style={{ transform: CSS.Translate.toString(transform), transition }}>
+    <li ref={setNodeRef} style={{ transform: CSS.Translate.toString(transform), transition, ...lifted(isDragging) }}>
       {render(handle)}
     </li>
   );
@@ -37,11 +38,21 @@ export function SortableList<T extends { id: string }>({
   label: (item: T, index: number) => string;
   children: (item: T, index: number, controls: ReactNode) => ReactNode;
 }) {
-  const sensors = useSensors(useSensor(PointerSensor), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }));
+  const sensors = useSensors(useSensor(PointerSensor), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates, scrollBehavior: 'auto' }));
   return (
     <DndContext
       sensors={sensors}
       collisionDetection={closestCenter}
+      accessibility={{
+        announcements: sortAnnouncements(
+          items.map((i) => i.id),
+          (id) => {
+            const index = items.findIndex((i) => i.id === id);
+            const item = items[index];
+            return item ? label(item, index) : 'item';
+          },
+        ),
+      }}
       onDragEnd={({ active, over }) => {
         if (over && active.id !== over.id)
           onChange(

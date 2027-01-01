@@ -2,6 +2,8 @@ import { type FormEvent, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../../api';
 import { useReturnFocus } from '../../discard';
+import { plural } from '../../format';
+import { Clamp } from '../../ui';
 import { ErrorNotice, errorText, formatTime, Skeleton, useLoad } from './shared';
 
 export interface SessionSummary {
@@ -269,10 +271,14 @@ export function SessionList() {
                     checked={selected.includes(s.id)}
                     onChange={(e) => choose(e.target.checked ? [...selected, s.id] : selected.filter((x) => x !== s.id))}
                   />
-                  <Link to={s.id}>{s.title ?? s.external_id}</Link>
+                  <div className="wrap">
+                    <Clamp lines={2}>
+                      <Link to={s.id}>{s.title ?? s.external_id}</Link>
+                    </Clamp>
+                  </div>
                 </div>
                 <div className="muted">
-                  {[s.source, s.project, s.repo, s.status, `${s.message_count} messages`, formatTime(s.started_at)].filter(Boolean).join(' · ')}
+                  {[s.source, s.project, s.repo, s.status, plural(s.message_count, 'message'), formatTime(s.started_at)].filter(Boolean).join(' · ')}
                 </div>
                 {s.tags.length > 0 && (
                   <ul className="chips" aria-label="Tags">

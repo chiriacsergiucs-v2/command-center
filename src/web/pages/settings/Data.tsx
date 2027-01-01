@@ -72,6 +72,7 @@ function Download({ name }: { name: string }) {
           {busy ? 'Downloading…' : 'Download'}
         </button>
       </div>
+      {!password && <p className="muted">Enter your password to enable Download.</p>}
     </form>
   );
 }
@@ -191,6 +192,7 @@ function DeleteAll() {
           {busy ? 'Deleting…' : 'Delete everything'}
         </button>
       </div>
+      {(confirm !== 'DELETE' || !password) && <p>Type DELETE and enter your password to enable Delete everything.</p>}
     </form>
   );
 }

@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../api';
+import { readable } from '../../format';
+import { ErrorText } from '../../ui';
 import { ErrorNotice, errorText, formatTime, Skeleton, useLoad } from '../sessions/shared';
 
 interface Job {
@@ -61,11 +63,17 @@ export function RefusedPushes() {
   );
 }
 
+const PER_PAGE = 10;
+
 export function Failures() {
   const { data, error, reload } = useLoad<{ jobs: Job[] }>('/jobs');
   const [busy, setBusy] = useState('');
   const [message, setMessage] = useState('');
   const [retryError, setRetryError] = useState('');
+  const [page, setPage] = useState(0);
+  const pages = Math.max(1, Math.ceil((data?.jobs.length ?? 0) / PER_PAGE));
+  // A retried job leaves the list, which can leave the last page behind.
+  const shown = Math.min(page, pages - 1);
 
   async function retry(job: Job) {
     setBusy(job.id);
@@ -73,7 +81,7 @@ export function Failures() {
     setRetryError('');
     try {
       await api(`/jobs/${encodeURIComponent(job.id)}/retry`, 'POST');
-      setMessage(`Queued ${job.type} for retry.`);
+      setMessage(`Queued ${readable(job.type)} for retry.`);
     } catch (e) {
       setRetryError(errorText(e));
     } finally {
@@ -99,14 +107,14 @@ export function Failures() {
       {data && data.jobs.length === 0 && <p className="muted">No failed jobs.</p>}
       {data && data.jobs.length > 0 && (
         <ul className="plain-list">
-          {data.jobs.map((job) => (
+          {data.jobs.slice(shown * PER_PAGE, (shown + 1) * PER_PAGE).map((job) => (
             <li key={job.id} className="card wrap stack">
               <div>
-                <strong>{job.type}</strong> <span className="chip">{job.status}</span>
+                <strong>{readable(job.type)}</strong> <span className="chip">{job.status}</span>
                 <div className="muted">
                   attempts {job.attempts}/{job.max_attempts} · {formatTime(job.updated_at)}
                 </div>
-                {job.last_error && <div className="error">{job.last_error}</div>}
+                {job.last_error && <ErrorText text={job.last_error} />}
               </div>
               <details>
                 <summary>Details</summary>
@@ -125,7 +133,7 @@ export function Failures() {
                 <button
                   type="button"
                   disabled={busy !== ''}
-                  aria-label={`Retry ${job.type} job from ${formatTime(job.updated_at)}`}
+                  aria-label={`Retry ${readable(job.type)} job from ${formatTime(job.updated_at)}`}
                   onClick={() => void retry(job)}
                 >
                   {busy === job.id ? 'Retrying…' : 'Retry'}
@@ -134,6 +142,20 @@ export function Failures() {
             </li>
           ))}
         </ul>
+      )}
+      {pages > 1 && (
+        // biome-ignore lint/a11y/useSemanticElements: the global nav element styles (sidebar, fixed bottom bar) would break this pager
+        <div className="pager" role="navigation" aria-label="Processing failure pages">
+          <button type="button" disabled={shown === 0} onClick={() => setPage(shown - 1)}>
+            Previous
+          </button>
+          <span className="muted">
+            Page {shown + 1} of {pages}
+          </span>
+          <button type="button" disabled={shown === pages - 1} onClick={() => setPage(shown + 1)}>
+            Next
+          </button>
+        </div>
       )}
     </section>
   );

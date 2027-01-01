@@ -16,7 +16,7 @@ import {
 import { type Db, newId, now } from '../db.js';
 import { enqueue, type Job, MAX_DEPTH, PermanentError } from '../jobs.js';
 import { type Message, regexMatches, type SessionData } from './context.js';
-import { askJson, Skip, WAITING } from './model.js';
+import { askJson, MAX_DATA, Skip, WAITING } from './model.js';
 
 export interface ActionEnv {
   db: Db;
@@ -31,7 +31,7 @@ export interface ActionEnv {
   pipelineId?: string;
   executionId?: string;
   /** How model calls of this run are made (see AiRequest). */
-  calls: Pick<AiRequest, 'batchJob' | 'freshSince' | 'epoch' | 'sources'>;
+  calls: Pick<AiRequest, 'batchJob' | 'freshSince' | 'epoch' | 'sources' | 'onTruncate'>;
 }
 export interface ApplyEnv extends ActionEnv {
   /** Records written by this run so far. */
@@ -153,7 +153,7 @@ interface Finding {
   quotes: Record<string, string>;
 }
 
-async function extractItems(env: ActionEnv, collection: Collection): Promise<Finding[]> {
+async function extractItems(env: ActionEnv, collection: Collection, fixed: Data): Promise<Finding[]> {
   const shape = object({ title: string, fields: extractionSchema(collection), quotes: array(object({ field: string, quote: string })) }, ['title', 'fields']);
   const answer = z.object({
     items: z
@@ -172,10 +172,12 @@ async function extractItems(env: ActionEnv, collection: Collection): Promise<Fin
     collection.extractionInstructions ?? '',
     'For each item give a short title, its fields, and in "quotes" list field keys with the exact passage supporting each. Return no items if none apply.',
   ].join('\n');
+  // The model cannot fill references: a required one comes from the rule's values or the stored item, checked on write.
+  const checked = { ...collection, fields: collection.fields.map((f) => (f.type === 'reference' ? { ...f, required: false } : f)) };
   return askJson(env.ai, request(env, instructions), object({ items: array(shape) }), (raw) =>
     answer.parse(raw).items.map((item) => {
       const data = Object.fromEntries(Object.entries(item.fields).filter(([, v]) => v !== null && v !== ''));
-      validateData(env.db, collection, data, true);
+      validateData(env.db, checked, { ...data, ...fixed }, true);
       return { title: item.title, data, quotes: Object.fromEntries(item.quotes.map((q) => [q.field, q.quote])) };
     }),
   );
@@ -208,7 +210,7 @@ async function prepareItems(env: ActionEnv, action: Extract<Action, { kind: 'add
   const fixed = render(action.values, env.session) as Data;
   const findings: Finding[] =
     action.mode === 'ai'
-      ? await extractItems(env, collection)
+      ? await extractItems(env, collection, fixed)
       : [{ title: action.kind === 'add_item' ? String(render(action.title, env.session)).slice(0, 300) : '', data: {}, quotes: {} }];
   return (apply) => {
     const { actor } = apply;
@@ -445,25 +447,33 @@ async function prepareAggregate(env: ActionEnv, action: Extract<Action, { kind: 
      ORDER BY s.started_at DESC LIMIT @limit`,
     )
     .all({ sessionId: env.session.id, ruleId: env.ruleId, limit: action.limit }) as { id: string; title: string | null; startedAt: string }[];
+  let used = matched;
   let body: string;
   if (action.mode === 'ai') {
-    const data = JSON.stringify(
-      matched.map((s) => ({
+    // Whole sessions only, this one first: the roll-up claims exactly what the model was given.
+    const entries = new Map<string, unknown>();
+    let size = 1;
+    for (const s of [...matched].sort((a, b) => Number(b.id === env.session.id) - Number(a.id === env.session.id))) {
+      const all = env.db.prepare('SELECT role, content FROM messages WHERE session_id = ? ORDER BY idx').all(s.id) as { role: string; content: string }[];
+      const entry = {
         sessionId: s.id,
         title: s.title,
         startedAt: s.startedAt,
-        messages: (env.db.prepare('SELECT role, content FROM messages WHERE session_id = ? ORDER BY idx').all(s.id) as { role: string; content: string }[])
-          .map((m) => ({ role: m.role, content: m.content.slice(0, 2000) }))
-          .slice(0, 40),
-      })),
-    );
+        messages: (all.length > 40 ? [...all.slice(0, 20), ...all.slice(-20)] : all).map((m) => ({ role: m.role, content: m.content.slice(0, 2000) })),
+      };
+      size += JSON.stringify(entry).length + 1;
+      if (entries.size && size > MAX_DATA) break;
+      entries.set(s.id, entry);
+    }
+    used = matched.filter((s) => entries.has(s.id));
+    const data = JSON.stringify(used.map((s) => entries.get(s.id)));
     body = await askJson(
       env.ai,
       // Not batched: its input grows while other runs finish, so a deferred job would never find its answer.
       {
         ...request(env, action.instructions ?? 'Aggregate the findings across these conversations, naming the session ids you rely on.', data, 'summary'),
         batchJob: undefined,
-        sources: matched.map((s) => s.id),
+        sources: used.map((s) => s.id),
       },
       object({ aggregate: string }),
       (raw) => z.object({ aggregate: z.string().min(1).max(20_000) }).parse(raw).aggregate,
@@ -472,8 +482,8 @@ async function prepareAggregate(env: ActionEnv, action: Extract<Action, { kind: 
     body = [`${matched.length} matching session(s):`, ...matched.map((s) => `- ${s.startedAt.slice(0, 10)} ${s.title ?? s.id}`)].join('\n');
   }
   return (apply) => {
-    writeRecords(apply, 'knowledge', [{ text: body }], { sessionIds: matched.map((s) => s.id), mode: action.mode }, true);
-    return { sessions: matched.length };
+    writeRecords(apply, 'knowledge', [{ text: body }], { sessionIds: used.map((s) => s.id), mode: action.mode }, true);
+    return { sessions: used.length, ...(used.length < matched.length ? { omittedSessions: matched.length - used.length } : {}) };
   };
 }
 
